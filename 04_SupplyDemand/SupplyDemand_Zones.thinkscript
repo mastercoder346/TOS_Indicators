@@ -1,0 +1,332 @@
+# ============================================================================
+# SupplyDemand_Zones.thinkscript
+# AntiGravity Trading System — Module 04: Supply & Demand Zones
+# ============================================================================
+# PURPOSE:
+#   Detect and display supply/demand zones as colored rectangular clouds.
+#   Zones are based on the "base candle" before an impulsive price move.
+#   Tracks 3 demand zones and 3 supply zones, auto-invalidating broken ones.
+#
+# ALGORITHM:
+#   1. Calculate ATR for baseline volatility measurement.
+#   2. Identify impulsive moves: candles where price change exceeds
+#      (atrMultiplier × ATR). These represent institutional activity.
+#   3. Demand zone = high/low of the candle BEFORE a big move UP.
+#      (Institutions accumulated here; price should bounce if retested.)
+#   4. Supply zone = high/low of the candle BEFORE a big move DOWN.
+#      (Institutions distributed here; price should reject if retested.)
+#   5. Zones are tracked via recursive variables (shift-register).
+#   6. A zone is "broken" (invalidated) when price closes beyond its edge:
+#      - Demand broken if close < zone bottom
+#      - Supply broken if close > zone top
+#   7. Only active (unbroken) zones are plotted as cloud fills.
+#
+# INPUTS:
+#   atrMultiplier  — Multiplier for ATR to define "impulsive" move (default 1.5)
+#   atrLength      — ATR lookback period (default 14)
+#   showLabels     — Show header labels (default yes)
+#   showZoneLabels — Show chart bubbles at zone creation (default yes)
+#   maxZones       — Informational; always tracks 3 of each type (default 3)
+#
+# PLOTS:
+#   DZ1Upper/DZ1Lower through DZ3Upper/DZ3Lower — Demand zone boundaries
+#   SZ1Upper/SZ1Lower through SZ3Upper/SZ3Lower — Supply zone boundaries
+#   6 AddCloud fills for visual zone representation
+#
+# COLORS:
+#   Demand zones: CreateColor(0, 180, 100) — green
+#   Supply zones: CreateColor(200, 50, 60)  — red
+#
+# USAGE:
+#   Add as an upper study. Best on daily/4H/1H charts.
+#   Combine with SupportResistance_Auto for confluence areas.
+# ============================================================================
+
+declare upper;
+
+# --- Inputs ---
+input atrMultiplier = 1.5;
+input atrLength = 14;
+input showLabels = yes;
+input showZoneLabels = yes;
+input maxZones = 3; # Informational — always tracks 3
+
+# --- Color Constants ---
+DefineGlobalColor("Demand", CreateColor(0, 180, 100));
+DefineGlobalColor("Supply", CreateColor(200, 50, 60));
+DefineGlobalColor("DemandText", CreateColor(0, 230, 118));
+DefineGlobalColor("SupplyText", CreateColor(255, 82, 82));
+
+# --- ATR Calculation ---
+def atr = Average(TrueRange(high, close, low), atrLength);
+
+# --- Impulsive Move Detection ---
+def bigMoveUp   = close > close[1] and (close - close[1]) > atrMultiplier * atr[1];
+def bigMoveDown = close < close[1] and (close[1] - close) > atrMultiplier * atr[1];
+
+# --- Signal Definitions ---
+# Demand zone forms from the candle BEFORE a big up move
+def demandSignal = bigMoveUp;
+# Supply zone forms from the candle BEFORE a big down move
+def supplySignal = bigMoveDown;
+
+# ========================================================================
+# DEMAND ZONES — Track Last 3
+# ========================================================================
+
+# --- Demand Zone 1 (Most Recent) ---
+rec dz1Top = CompoundValue(1,
+    if demandSignal then high[1]
+    else dz1Top[1],
+    Double.NaN);
+
+rec dz1Bot = CompoundValue(1,
+    if demandSignal then low[1]
+    else dz1Bot[1],
+    Double.NaN);
+
+rec dz1Broken = CompoundValue(1,
+    if demandSignal then 0
+    else if !IsNaN(dz1Bot) and close < dz1Bot then 1
+    else dz1Broken[1],
+    0);
+
+# --- Demand Zone 2 ---
+rec dz2Top = CompoundValue(1,
+    if demandSignal and high[1] != dz1Top[1] then dz1Top[1]
+    else dz2Top[1],
+    Double.NaN);
+
+rec dz2Bot = CompoundValue(1,
+    if demandSignal and low[1] != dz1Bot[1] then dz1Bot[1]
+    else dz2Bot[1],
+    Double.NaN);
+
+rec dz2Broken = CompoundValue(1,
+    if demandSignal and high[1] != dz1Top[1] then dz1Broken[1]
+    else if !IsNaN(dz2Bot) and close < dz2Bot then 1
+    else dz2Broken[1],
+    0);
+
+# --- Demand Zone 3 ---
+rec dz3Top = CompoundValue(1,
+    if demandSignal and high[1] != dz1Top[1] and dz1Top[1] != dz2Top[1] then dz2Top[1]
+    else dz3Top[1],
+    Double.NaN);
+
+rec dz3Bot = CompoundValue(1,
+    if demandSignal and low[1] != dz1Bot[1] and dz1Bot[1] != dz2Bot[1] then dz2Bot[1]
+    else dz3Bot[1],
+    Double.NaN);
+
+rec dz3Broken = CompoundValue(1,
+    if demandSignal and high[1] != dz1Top[1] and dz1Top[1] != dz2Top[1] then dz2Broken[1]
+    else if !IsNaN(dz3Bot) and close < dz3Bot then 1
+    else dz3Broken[1],
+    0);
+
+# ========================================================================
+# SUPPLY ZONES — Track Last 3
+# ========================================================================
+
+# --- Supply Zone 1 (Most Recent) ---
+rec sz1Top = CompoundValue(1,
+    if supplySignal then high[1]
+    else sz1Top[1],
+    Double.NaN);
+
+rec sz1Bot = CompoundValue(1,
+    if supplySignal then low[1]
+    else sz1Bot[1],
+    Double.NaN);
+
+rec sz1Broken = CompoundValue(1,
+    if supplySignal then 0
+    else if !IsNaN(sz1Top) and close > sz1Top then 1
+    else sz1Broken[1],
+    0);
+
+# --- Supply Zone 2 ---
+rec sz2Top = CompoundValue(1,
+    if supplySignal and high[1] != sz1Top[1] then sz1Top[1]
+    else sz2Top[1],
+    Double.NaN);
+
+rec sz2Bot = CompoundValue(1,
+    if supplySignal and low[1] != sz1Bot[1] then sz1Bot[1]
+    else sz2Bot[1],
+    Double.NaN);
+
+rec sz2Broken = CompoundValue(1,
+    if supplySignal and high[1] != sz1Top[1] then sz1Broken[1]
+    else if !IsNaN(sz2Top) and close > sz2Top then 1
+    else sz2Broken[1],
+    0);
+
+# --- Supply Zone 3 ---
+rec sz3Top = CompoundValue(1,
+    if supplySignal and high[1] != sz1Top[1] and sz1Top[1] != sz2Top[1] then sz2Top[1]
+    else sz3Top[1],
+    Double.NaN);
+
+rec sz3Bot = CompoundValue(1,
+    if supplySignal and low[1] != sz1Bot[1] and sz1Bot[1] != sz2Bot[1] then sz2Bot[1]
+    else sz3Bot[1],
+    Double.NaN);
+
+rec sz3Broken = CompoundValue(1,
+    if supplySignal and high[1] != sz1Top[1] and sz1Top[1] != sz2Top[1] then sz2Broken[1]
+    else if !IsNaN(sz3Top) and close > sz3Top then 1
+    else sz3Broken[1],
+    0);
+
+# ========================================================================
+# PLOT DEMAND ZONES (Green Clouds)
+# ========================================================================
+
+# --- Demand Zone 1 ---
+plot DZ1Upper = if !dz1Broken and !IsNaN(dz1Top) then dz1Top else Double.NaN;
+plot DZ1Lower = if !dz1Broken and !IsNaN(dz1Bot) then dz1Bot else Double.NaN;
+DZ1Upper.SetDefaultColor(GlobalColor("Demand"));
+DZ1Lower.SetDefaultColor(GlobalColor("Demand"));
+DZ1Upper.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+DZ1Lower.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+DZ1Upper.SetLineWeight(1);
+DZ1Lower.SetLineWeight(1);
+DZ1Upper.Hide();
+DZ1Lower.Hide();
+AddCloud(DZ1Upper, DZ1Lower, GlobalColor("Demand"), GlobalColor("Demand"));
+
+# --- Demand Zone 2 ---
+plot DZ2Upper = if !dz2Broken and !IsNaN(dz2Top) then dz2Top else Double.NaN;
+plot DZ2Lower = if !dz2Broken and !IsNaN(dz2Bot) then dz2Bot else Double.NaN;
+DZ2Upper.SetDefaultColor(GlobalColor("Demand"));
+DZ2Lower.SetDefaultColor(GlobalColor("Demand"));
+DZ2Upper.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+DZ2Lower.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+DZ2Upper.SetLineWeight(1);
+DZ2Lower.SetLineWeight(1);
+DZ2Upper.Hide();
+DZ2Lower.Hide();
+AddCloud(DZ2Upper, DZ2Lower, GlobalColor("Demand"), GlobalColor("Demand"));
+
+# --- Demand Zone 3 ---
+plot DZ3Upper = if !dz3Broken and !IsNaN(dz3Top) then dz3Top else Double.NaN;
+plot DZ3Lower = if !dz3Broken and !IsNaN(dz3Bot) then dz3Bot else Double.NaN;
+DZ3Upper.SetDefaultColor(GlobalColor("Demand"));
+DZ3Lower.SetDefaultColor(GlobalColor("Demand"));
+DZ3Upper.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+DZ3Lower.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+DZ3Upper.SetLineWeight(1);
+DZ3Lower.SetLineWeight(1);
+DZ3Upper.Hide();
+DZ3Lower.Hide();
+AddCloud(DZ3Upper, DZ3Lower, GlobalColor("Demand"), GlobalColor("Demand"));
+
+# ========================================================================
+# PLOT SUPPLY ZONES (Red Clouds)
+# ========================================================================
+
+# --- Supply Zone 1 ---
+plot SZ1Upper = if !sz1Broken and !IsNaN(sz1Top) then sz1Top else Double.NaN;
+plot SZ1Lower = if !sz1Broken and !IsNaN(sz1Bot) then sz1Bot else Double.NaN;
+SZ1Upper.SetDefaultColor(GlobalColor("Supply"));
+SZ1Lower.SetDefaultColor(GlobalColor("Supply"));
+SZ1Upper.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+SZ1Lower.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+SZ1Upper.SetLineWeight(1);
+SZ1Lower.SetLineWeight(1);
+SZ1Upper.Hide();
+SZ1Lower.Hide();
+AddCloud(SZ1Upper, SZ1Lower, GlobalColor("Supply"), GlobalColor("Supply"));
+
+# --- Supply Zone 2 ---
+plot SZ2Upper = if !sz2Broken and !IsNaN(sz2Top) then sz2Top else Double.NaN;
+plot SZ2Lower = if !sz2Broken and !IsNaN(sz2Bot) then sz2Bot else Double.NaN;
+SZ2Upper.SetDefaultColor(GlobalColor("Supply"));
+SZ2Lower.SetDefaultColor(GlobalColor("Supply"));
+SZ2Upper.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+SZ2Lower.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+SZ2Upper.SetLineWeight(1);
+SZ2Lower.SetLineWeight(1);
+SZ2Upper.Hide();
+SZ2Lower.Hide();
+AddCloud(SZ2Upper, SZ2Lower, GlobalColor("Supply"), GlobalColor("Supply"));
+
+# --- Supply Zone 3 ---
+plot SZ3Upper = if !sz3Broken and !IsNaN(sz3Top) then sz3Top else Double.NaN;
+plot SZ3Lower = if !sz3Broken and !IsNaN(sz3Bot) then sz3Bot else Double.NaN;
+SZ3Upper.SetDefaultColor(GlobalColor("Supply"));
+SZ3Lower.SetDefaultColor(GlobalColor("Supply"));
+SZ3Upper.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+SZ3Lower.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+SZ3Upper.SetLineWeight(1);
+SZ3Lower.SetLineWeight(1);
+SZ3Upper.Hide();
+SZ3Lower.Hide();
+AddCloud(SZ3Upper, SZ3Lower, GlobalColor("Supply"), GlobalColor("Supply"));
+
+# ========================================================================
+# CHART BUBBLES AT ZONE CREATION
+# ========================================================================
+
+AddChartBubble(showZoneLabels and demandSignal, low[1] * 0.995, "DEMAND", GlobalColor("Demand"), no);
+AddChartBubble(showZoneLabels and supplySignal, high[1] * 1.005, "SUPPLY", GlobalColor("Supply"), yes);
+
+# ========================================================================
+# HEADER LABELS
+# ========================================================================
+
+# --- Active Zone Count Labels ---
+def activeDemand = (if !dz1Broken and !IsNaN(dz1Top) then 1 else 0)
+                 + (if !dz2Broken and !IsNaN(dz2Top) then 1 else 0)
+                 + (if !dz3Broken and !IsNaN(dz3Top) then 1 else 0);
+
+def activeSupply = (if !sz1Broken and !IsNaN(sz1Top) then 1 else 0)
+                 + (if !sz2Broken and !IsNaN(sz2Top) then 1 else 0)
+                 + (if !sz3Broken and !IsNaN(sz3Top) then 1 else 0);
+
+AddLabel(showLabels,
+    "DEMAND ZONES: " + activeDemand + "/3 active",
+    if activeDemand >= 2 then GlobalColor("DemandText") else CreateColor(180, 180, 180));
+
+AddLabel(showLabels,
+    "SUPPLY ZONES: " + activeSupply + "/3 active",
+    if activeSupply >= 2 then GlobalColor("SupplyText") else CreateColor(180, 180, 180));
+
+# --- Individual Zone Price Labels ---
+AddLabel(showLabels and !dz1Broken and !IsNaN(dz1Top),
+    "DZ1: $" + Round(dz1Bot, 2) + " - $" + Round(dz1Top, 2),
+    GlobalColor("DemandText"));
+
+AddLabel(showLabels and !dz2Broken and !IsNaN(dz2Top),
+    "DZ2: $" + Round(dz2Bot, 2) + " - $" + Round(dz2Top, 2),
+    GlobalColor("DemandText"));
+
+AddLabel(showLabels and !dz3Broken and !IsNaN(dz3Top),
+    "DZ3: $" + Round(dz3Bot, 2) + " - $" + Round(dz3Top, 2),
+    GlobalColor("DemandText"));
+
+AddLabel(showLabels and !sz1Broken and !IsNaN(sz1Top),
+    "SZ1: $" + Round(sz1Bot, 2) + " - $" + Round(sz1Top, 2),
+    GlobalColor("SupplyText"));
+
+AddLabel(showLabels and !sz2Broken and !IsNaN(sz2Top),
+    "SZ2: $" + Round(sz2Bot, 2) + " - $" + Round(sz2Top, 2),
+    GlobalColor("SupplyText"));
+
+AddLabel(showLabels and !sz3Broken and !IsNaN(sz3Top),
+    "SZ3: $" + Round(sz3Bot, 2) + " - $" + Round(sz3Top, 2),
+    GlobalColor("SupplyText"));
+
+# --- Proximity Alert ---
+def nearDemand = !dz1Broken and !IsNaN(dz1Top) and low <= dz1Top * 1.005 and close >= dz1Bot;
+def nearSupply = !sz1Broken and !IsNaN(sz1Top) and high >= sz1Bot * 0.995 and close <= sz1Top;
+
+AddLabel(showLabels and nearDemand,
+    "▲ NEAR DEMAND ZONE",
+    CreateColor(0, 230, 118));
+
+AddLabel(showLabels and nearSupply,
+    "▼ NEAR SUPPLY ZONE",
+    CreateColor(255, 82, 82));

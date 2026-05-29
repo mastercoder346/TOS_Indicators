@@ -1,0 +1,63 @@
+# ============================================================================
+# VCP_Contraction_Scanner.thinkscript
+# VCP Active Contraction — Stock Hacker Scanner
+# ============================================================================
+# Purpose:  Find stocks that pass the Trend Template AND are actively
+#           showing volatility contraction — the hallmark of a VCP setup.
+#           These are stocks building tight bases and preparing for breakout.
+#
+# Usage:    In TOS Stock Hacker, add a Custom Study filter and paste this
+#           script.  Set the filter to "is true".
+#
+# Criteria (all must be true):
+#   — All 8 Trend Template conditions (Stage 2 uptrend)
+#   — Bollinger Bandwidth below its 20-period average (tightening)
+#   — Current volume below 50-day average volume (dry-up)
+#   — Price within 10% of 52-week high (near highs)
+#   — ATR(5) < ATR(20) (short-term volatility contracting)
+# ============================================================================
+
+# ── Moving Averages ────────────────────────────────────────────────────────
+def sma50  = Average(close, 50);
+def sma150 = Average(close, 150);
+def sma200 = Average(close, 200);
+
+# ── Trend Template Conditions ──────────────────────────────────────────────
+def cond1 = close > sma50;
+def cond2 = sma50 > sma150;
+def cond3 = sma150 > sma200;
+def cond4 = close > sma150 and close > sma200;
+def cond5 = sma200 > sma200[20];
+def cond6 = close >= Lowest(low, 252) * 1.30;
+def cond7 = close >= Highest(high, 252) * 0.75;
+def cond8 = close > 10;
+
+def trendPass = cond1 and cond2 and cond3 and cond4
+                and cond5 and cond6 and cond7 and cond8;
+
+# ── Bollinger Bandwidth Contraction ───────────────────────────────────────
+def midBB   = Average(close, 20);
+def upperBB = midBB + 2 * StDev(close, 20);
+def lowerBB = midBB - 2 * StDev(close, 20);
+def bbWidth = if midBB != 0 then (upperBB - lowerBB) / midBB * 100 else 0;
+def bbAvg   = Average(bbWidth, 20);
+def bbContracting = bbWidth < bbAvg;
+
+# ── Volume Dry-Up ─────────────────────────────────────────────────────────
+def volDryUp = volume < Average(volume, 50);
+
+# ── Near 52-Week High ─────────────────────────────────────────────────────
+def nearHigh = close >= Highest(high, 252) * 0.90;
+
+# ── ATR Contraction ───────────────────────────────────────────────────────
+def atr5  = Average(TrueRange(high, close, low), 5);
+def atr20 = Average(TrueRange(high, close, low), 20);
+def atrContracting = atr5 < atr20;
+
+# ── Combined Scan ──────────────────────────────────────────────────────────
+plot Scan = trendPass and bbContracting and volDryUp
+            and nearHigh and atrContracting;
+
+# ============================================================================
+# END
+# ============================================================================

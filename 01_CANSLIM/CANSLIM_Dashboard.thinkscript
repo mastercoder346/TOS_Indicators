@@ -1,0 +1,186 @@
+# =============================================================================
+# CANSLIM Dashboard — Comprehensive 7-Factor Scoring Overlay
+# =============================================================================
+# Purpose:  Evaluates each letter of the CANSLIM methodology and displays
+#           individual factor labels plus a composite score on the chart.
+#           This is a label-only overlay — no visible plots on the price chart.
+#
+# Factors Scored:
+#   C — Current Quarterly Earnings (earnings surprise vs estimates)
+#   A — Annual Earnings Growth (positive trailing EPS)
+#   N — New Products / New Price Highs (within 5% of 52-week high)
+#   S — Supply & Demand (accumulation vs distribution via volume)
+#   L — Leader or Laggard (relative strength vs benchmark)
+#   I — Institutional Sponsorship (cannot determine in ThinkScript)
+#   M — Market Direction (SPX above 50 & 200 SMA)
+#
+# Inputs:
+#   showLabels           — Toggle all labels on/off
+#   earningsSurprisePct  — Minimum earnings surprise % to pass C factor
+#   volumeSurgeMultiplier— Volume surge threshold for S factor
+#   rsBenchmark          — Benchmark symbol for relative strength (L factor)
+#   showEarningsBubbles  — Show chart bubbles on earnings days
+#
+# Usage:  Apply as an upper study. All output is via labels and bubbles.
+# =============================================================================
+
+declare upper;
+
+# --- Inputs ---
+input showLabels = yes;
+input earningsSurprisePct = 5;
+input volumeSurgeMultiplier = 1.5;
+input rsBenchmark = "SPX";
+input showEarningsBubbles = yes;
+
+# --- Hidden plot to satisfy TOS ---
+plot _hidden = Double.NaN;
+_hidden.Hide();
+
+# =============================================================================
+# C — Current Quarterly Earnings
+# =============================================================================
+# Track the most recent estimated and actual earnings values.
+# GetEstimatedEarnings() and GetActualEarnings() return NaN on non-earnings bars.
+def lastEstEarnings = CompoundValue(1,
+    if !IsNaN(GetEstimatedEarnings()) then GetEstimatedEarnings() else lastEstEarnings[1], 0);
+def lastActEarnings = CompoundValue(1,
+    if !IsNaN(GetActualEarnings()) then GetActualEarnings() else lastActEarnings[1], 0);
+
+def earningsSurprise = if lastEstEarnings != 0
+    then (lastActEarnings - lastEstEarnings) / AbsValue(lastEstEarnings) * 100
+    else 0;
+
+def hasEarningsData = lastEstEarnings != 0 or lastActEarnings != 0;
+def cScore = if hasEarningsData and earningsSurprise >= earningsSurprisePct then 1 else 0;
+
+AddLabel(showLabels,
+    if !hasEarningsData then "[C: — No Data]"
+    else if cScore then "[C: ✓ Beat +" + Round(earningsSurprise, 1) + "%]"
+    else "[C: ✗ Missed " + Round(earningsSurprise, 1) + "%]",
+    if !hasEarningsData then CreateColor(180, 180, 180)
+    else if cScore then CreateColor(0, 230, 118)
+    else CreateColor(255, 82, 82));
+
+# =============================================================================
+# A — Annual Earnings Growth
+# =============================================================================
+def epsTTM = EarningsPerShareTTM();
+def epsValid = !IsNaN(epsTTM) and epsTTM > 0;
+def aScore = if epsValid then 1 else 0;
+
+AddLabel(showLabels,
+    if IsNaN(epsTTM) then "[A: — No EPS Data]"
+    else if aScore then "[A: ✓ EPS $" + Round(epsTTM, 2) + "]"
+    else "[A: ✗ EPS Negative]",
+    if IsNaN(epsTTM) then CreateColor(180, 180, 180)
+    else if aScore then CreateColor(0, 230, 118)
+    else CreateColor(255, 82, 82));
+
+# =============================================================================
+# N — New Products / New Price Highs
+# =============================================================================
+def fiftyTwoWkHigh = Highest(high, 252);
+def nearHigh = close >= fiftyTwoWkHigh * 0.95;
+def pctBelowHigh = (fiftyTwoWkHigh - close) / fiftyTwoWkHigh * 100;
+def nScore = if nearHigh then 1 else 0;
+
+AddLabel(showLabels,
+    if nScore then "[N: ✓ Near 52wk High]"
+    else "[N: ✗ " + Round(pctBelowHigh, 1) + "% Below High]",
+    if nScore then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# =============================================================================
+# S — Supply & Demand (Volume Analysis)
+# =============================================================================
+def avgVol50 = Average(volume, 50);
+def volSurge = volume >= avgVol50 * volumeSurgeMultiplier;
+def upDay = close > open;
+def accumulation = volSurge and upDay;
+
+# Count accumulation vs distribution days in last 20 bars
+def accumDays = Sum(if close > open and volume > avgVol50 then 1 else 0, 20);
+def distribDays = Sum(if close < open and volume > avgVol50 then 1 else 0, 20);
+def recentAccum = accumDays >= distribDays;
+def sScore = if recentAccum then 1 else 0;
+
+AddLabel(showLabels,
+    if sScore then "[S: ✓ Accumulation " + accumDays + "d]"
+    else "[S: ✗ Distribution " + distribDays + "d]",
+    if sScore then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# =============================================================================
+# L — Leader or Laggard (Relative Strength)
+# =============================================================================
+def rsLine = close / close(rsBenchmark);
+def rsMA = Average(rsLine, 50);
+def rsAboveMA = rsLine > rsMA;
+def rsNewHigh = rsLine >= Highest(rsLine, 252);
+def lScore = if rsAboveMA then 1 else 0;
+
+AddLabel(showLabels,
+    if rsAboveMA and rsNewHigh then "[L: ✓ RS Leading ★]"
+    else if rsAboveMA then "[L: ✓ RS Leading]"
+    else "[L: ✗ RS Lagging]",
+    if rsAboveMA then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# =============================================================================
+# I — Institutional Sponsorship
+# =============================================================================
+# Cannot be determined within ThinkScript — always shows warning.
+def iScore = 0;
+
+AddLabel(showLabels, "[I: ⚠ Check External]", CreateColor(255, 215, 0));
+
+# =============================================================================
+# M — Market Direction
+# =============================================================================
+def spxClose = close("SPX");
+def spx50 = Average(close("SPX"), 50);
+def spx200 = Average(close("SPX"), 200);
+def marketBull = spxClose > spx50 and spxClose > spx200;
+def mScore = if marketBull then 1 else 0;
+
+AddLabel(showLabels,
+    if mScore then "[M: ✓ SPX Bullish]" else "[M: ✗ SPX Bearish]",
+    if mScore then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# =============================================================================
+# Composite Score
+# =============================================================================
+def totalScore = cScore + aScore + nScore + sScore + lScore + iScore + mScore;
+
+# Build visual block display for score
+def s = totalScore;
+AddLabel(showLabels,
+    "[CANSLIM: " + totalScore + "/7  " +
+    (if s >= 1 then "■" else "□") +
+    (if s >= 2 then "■" else "□") +
+    (if s >= 3 then "■" else "□") +
+    (if s >= 4 then "■" else "□") +
+    (if s >= 5 then "■" else "□") +
+    (if s >= 6 then "■" else "□") +
+    (if s >= 7 then "■" else "□") + "]",
+    if totalScore >= 6 then CreateColor(0, 230, 118)
+    else if totalScore >= 4 then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82));
+
+# =============================================================================
+# Earnings Day Chart Bubbles
+# =============================================================================
+def earningsDay = HasEarnings();
+def bubbleSurprise = if GetEstimatedEarnings() != 0
+    then (GetActualEarnings() - GetEstimatedEarnings()) / AbsValue(GetEstimatedEarnings()) * 100
+    else Double.NaN;
+def earningsBeat = !IsNaN(bubbleSurprise) and bubbleSurprise >= 0;
+
+AddChartBubble(showEarningsBubbles and earningsDay and !IsNaN(GetActualEarnings()),
+    low,
+    "EPS: " + Round(GetActualEarnings(), 2) +
+    (if !IsNaN(bubbleSurprise) then "\n" + (if earningsBeat then "Beat +" else "Miss ") + Round(bubbleSurprise, 1) + "%" else ""),
+    if earningsBeat then CreateColor(0, 230, 118) else CreateColor(255, 82, 82),
+    no);
+
+# =============================================================================
+# End of CANSLIM Dashboard
+# =============================================================================

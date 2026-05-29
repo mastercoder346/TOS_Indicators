@@ -1,0 +1,249 @@
+# ============================================================================
+# VCP_Dashboard.thinkscript
+# Volatility Contraction Pattern (VCP) Dashboard — Upper Chart Study
+# ============================================================================
+# Purpose:  Visualize Mark Minervini's VCP pattern with full Trend Template
+#           status, volatility contraction metrics, pivot/breakout detection,
+#           and a composite VCP Quality Score.
+#
+# Inputs:
+#   showLabels      — Toggle all dashboard labels on/off
+#   showMAs         — Toggle 50/150/200 SMA plots on the chart
+#   rsBenchmark     — Benchmark symbol for relative strength (default SPX)
+#   rsMALength      — MA length for RS line comparison
+#   bbLength        — Bollinger Band lookback length
+#   bbNumDev        — Bollinger Band standard deviation multiplier
+#   breakoutVolMult — Volume multiplier required for breakout confirmation
+#
+# Usage:   Apply as an upper study on any stock chart.
+#          Green labels = bullish / passing.  Red = bearish / failing.
+#          Gold dashed line = pivot level when trend score >= 6.
+#          Gold arrow = confirmed VCP breakout signal.
+# ============================================================================
+
+declare upper;
+
+# ── Inputs ──────────────────────────────────────────────────────────────────
+input showLabels      = yes;
+input showMAs         = yes;
+input rsBenchmark     = "SPX";
+input rsMALength      = 50;
+input bbLength        = 20;
+input bbNumDev        = 2.0;
+input breakoutVolMult = 1.5;
+
+# ── Color Palette ───────────────────────────────────────────────────────────
+DefineGlobalColor("Bullish",  CreateColor(0, 230, 118));
+DefineGlobalColor("Bearish",  CreateColor(255, 82, 82));
+DefineGlobalColor("Cyan",     CreateColor(0, 229, 255));
+DefineGlobalColor("Gold",     CreateColor(255, 215, 0));
+DefineGlobalColor("Magenta",  CreateColor(255, 64, 255));
+DefineGlobalColor("Neutral",  CreateColor(180, 180, 180));
+
+# ── Moving Averages ────────────────────────────────────────────────────────
+def sma50  = Average(close, 50);
+def sma150 = Average(close, 150);
+def sma200 = Average(close, 200);
+
+# ── Relative Strength Line ─────────────────────────────────────────────────
+def rsLine   = if close(rsBenchmark) != 0 then close / close(rsBenchmark) else 0;
+def rsLineMA = Average(rsLine, rsMALength);
+def rsAboveMA = rsLine > rsLineMA;
+
+# ── 52-Week Reference ──────────────────────────────────────────────────────
+def high52  = Highest(high, 252);
+def low52   = Lowest(low, 252);
+
+# ============================================================================
+# TREND TEMPLATE — 8 Criteria (Minervini)
+# ============================================================================
+def cond1 = close > sma50;
+def cond2 = sma50 > sma150;
+def cond3 = sma150 > sma200;
+def cond4 = close > sma150 and close > sma200;
+def cond5 = sma200 > sma200[20];
+def cond6 = close >= low52 * 1.30;
+def cond7 = close >= high52 * 0.75;
+def cond8 = rsAboveMA;
+
+def trendScore = (if cond1 then 1 else 0)
+              + (if cond2 then 1 else 0)
+              + (if cond3 then 1 else 0)
+              + (if cond4 then 1 else 0)
+              + (if cond5 then 1 else 0)
+              + (if cond6 then 1 else 0)
+              + (if cond7 then 1 else 0)
+              + (if cond8 then 1 else 0);
+
+# ── Trend Template Individual Labels ───────────────────────────────────────
+AddLabel(showLabels, if cond1 then "[Price > 50 SMA ✓]" else "[Price > 50 SMA ✗]",
+    if cond1 then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+AddLabel(showLabels, if cond2 then "[50 SMA > 150 SMA ✓]" else "[50 SMA > 150 SMA ✗]",
+    if cond2 then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+AddLabel(showLabels, if cond3 then "[150 SMA > 200 SMA ✓]" else "[150 SMA > 200 SMA ✗]",
+    if cond3 then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+AddLabel(showLabels, if cond4 then "[Price > 150 & 200 SMA ✓]" else "[Price > 150 & 200 SMA ✗]",
+    if cond4 then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+AddLabel(showLabels, if cond5 then "[200 SMA Trending Up ✓]" else "[200 SMA Trending Up ✗]",
+    if cond5 then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+AddLabel(showLabels, if cond6 then "[>30% Above 52wk Low ✓]" else "[>30% Above 52wk Low ✗]",
+    if cond6 then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+AddLabel(showLabels, if cond7 then "[Within 25% of 52wk High ✓]" else "[Within 25% of 52wk High ✗]",
+    if cond7 then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+AddLabel(showLabels, if rsAboveMA then "[RS Line Strong ✓]" else "[RS Line Strong ✗]",
+    if rsAboveMA then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+# ── Trend Template Summary Label ───────────────────────────────────────────
+def ts = trendScore;
+AddLabel(showLabels,
+    "[TREND TEMPLATE: " + ts + "/8 " +
+    (if ts >= 1 then "■" else "□") +
+    (if ts >= 2 then "■" else "□") +
+    (if ts >= 3 then "■" else "□") +
+    (if ts >= 4 then "■" else "□") +
+    (if ts >= 5 then "■" else "□") +
+    (if ts >= 6 then "■" else "□") +
+    (if ts >= 7 then "■" else "□") +
+    (if ts >= 8 then "■" else "□") + "]",
+    if ts >= 7 then GlobalColor("Bullish")
+    else if ts >= 5 then GlobalColor("Gold")
+    else GlobalColor("Bearish"));
+
+# ============================================================================
+# VOLATILITY CONTRACTION METRICS
+# ============================================================================
+
+# ── Bollinger Bandwidth ────────────────────────────────────────────────────
+def midBB   = Average(close, bbLength);
+def upperBB = midBB + bbNumDev * StDev(close, bbLength);
+def lowerBB = midBB - bbNumDev * StDev(close, bbLength);
+def bbWidth = if midBB != 0 then (upperBB - lowerBB) / midBB * 100 else 0;
+def bbWidthAvg  = Average(bbWidth, 20);
+def isContracting = bbWidth < bbWidthAvg;
+
+AddLabel(showLabels,
+    "[BB Width: " + AsText(Round(bbWidth, 1)) + "% " +
+    (if isContracting then "↓" else "↑") + "]",
+    if isContracting then GlobalColor("Bullish") else GlobalColor("Bearish"));
+
+# ── Volume Ratio ───────────────────────────────────────────────────────────
+def volRatio = if Average(volume, 50) != 0 then Average(volume, 10) / Average(volume, 50) else 0;
+
+AddLabel(showLabels,
+    "[Vol Ratio: " + AsText(Round(volRatio, 2)) + "x]",
+    if volRatio < 0.8 then GlobalColor("Bullish")
+    else if volRatio <= 1.2 then GlobalColor("Gold")
+    else GlobalColor("Bearish"));
+
+# ── ATR Ratio ──────────────────────────────────────────────────────────────
+def atr5  = Average(TrueRange(high, close, low), 5);
+def atr20 = Average(TrueRange(high, close, low), 20);
+def atrRatio = if atr20 != 0 then atr5 / atr20 else 0;
+
+AddLabel(showLabels,
+    "[ATR Ratio: " + AsText(Round(atrRatio, 2)) + "]",
+    if atrRatio < 0.8 then GlobalColor("Bullish")
+    else if atrRatio <= 1.2 then GlobalColor("Gold")
+    else GlobalColor("Bearish"));
+
+# ── 20-Bar Price Range ─────────────────────────────────────────────────────
+def rangeHigh = Highest(high, 20);
+def rangeLow  = Lowest(low, 20);
+def rangePct  = if rangeHigh != 0 then (rangeHigh - rangeLow) / rangeHigh * 100 else 0;
+
+AddLabel(showLabels,
+    "[20-Bar Range: " + AsText(Round(rangePct, 1)) + "%]",
+    if rangePct < 10 then GlobalColor("Bullish")
+    else if rangePct < 20 then GlobalColor("Gold")
+    else GlobalColor("Bearish"));
+
+# ============================================================================
+# PIVOT POINT & BREAKOUT DETECTION
+# ============================================================================
+def pivotLevel = Highest(high, 20);
+
+plot PivotLine = if trendScore >= 6 then pivotLevel else Double.NaN;
+PivotLine.SetDefaultColor(CreateColor(255, 215, 0));
+PivotLine.SetStyle(Curve.SHORT_DASH);
+PivotLine.SetLineWeight(2);
+PivotLine.HideBubble();
+
+# ── Breakout Signal ────────────────────────────────────────────────────────
+def avgVol50 = Average(volume, 50);
+def breakout = close crosses above pivotLevel
+               and volume > avgVol50 * breakoutVolMult
+               and trendScore >= 6;
+
+plot BreakoutArrow = if breakout then low else Double.NaN;
+BreakoutArrow.SetDefaultColor(CreateColor(255, 215, 0));
+BreakoutArrow.SetPaintingStrategy(PaintingStrategy.BOOLEAN_ARROW_UP);
+BreakoutArrow.SetLineWeight(3);
+BreakoutArrow.HideBubble();
+
+AddChartBubble(breakout, low * 0.995,
+    "VCP BREAKOUT\nVol: " + AsText(Round(volume / 1000, 0)) + "K",
+    CreateColor(255, 215, 0), no);
+
+# ============================================================================
+# VCP QUALITY SCORE (0-10)
+# ============================================================================
+def scoreTrend   = if trendScore >= 7 then 3 else 0;
+def scoreBB      = if isContracting then 1 else 0;
+def scoreATR     = if atrRatio < 0.8 then 1 else 0;
+def scoreVol     = if volRatio < 0.8 then 1 else 0;
+def scoreRange   = if rangePct < 10 then 1 else 0;
+def scoreNearHi  = if close >= high52 * 0.95 then 1 else 0;
+def scoreRS      = if rsAboveMA then 1 else 0;
+def score200up   = if sma200 > sma200[22] then 1 else 0;
+
+def vcpScore = scoreTrend + scoreBB + scoreATR + scoreVol
+             + scoreRange + scoreNearHi + scoreRS + score200up;
+
+def vs = vcpScore;
+AddLabel(showLabels,
+    "[VCP SCORE: " + vs + "/10 " +
+    (if vs >= 1  then "■" else "□") +
+    (if vs >= 2  then "■" else "□") +
+    (if vs >= 3  then "■" else "□") +
+    (if vs >= 4  then "■" else "□") +
+    (if vs >= 5  then "■" else "□") +
+    (if vs >= 6  then "■" else "□") +
+    (if vs >= 7  then "■" else "□") +
+    (if vs >= 8  then "■" else "□") +
+    (if vs >= 9  then "■" else "□") +
+    (if vs >= 10 then "■" else "□") + "]",
+    if vs >= 8 then GlobalColor("Bullish")
+    else if vs >= 6 then GlobalColor("Gold")
+    else GlobalColor("Bearish"));
+
+# ============================================================================
+# MOVING AVERAGE PLOTS
+# ============================================================================
+plot SMA50Plot = if showMAs then sma50 else Double.NaN;
+SMA50Plot.SetDefaultColor(CreateColor(0, 229, 255));
+SMA50Plot.SetLineWeight(1);
+SMA50Plot.HideBubble();
+SMA50Plot.HideTitle();
+
+plot SMA150Plot = if showMAs then sma150 else Double.NaN;
+SMA150Plot.SetDefaultColor(CreateColor(255, 215, 0));
+SMA150Plot.SetLineWeight(1);
+SMA150Plot.HideBubble();
+SMA150Plot.HideTitle();
+
+plot SMA200Plot = if showMAs then sma200 else Double.NaN;
+SMA200Plot.SetDefaultColor(CreateColor(255, 64, 255));
+SMA200Plot.SetLineWeight(2);
+SMA200Plot.HideBubble();
+SMA200Plot.HideTitle();
+
+# ============================================================================
+# END
+# ============================================================================

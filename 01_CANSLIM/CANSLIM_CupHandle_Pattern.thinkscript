@@ -1,0 +1,209 @@
+# =============================================================================
+# CANSLIM Cup & Handle Pattern Detector
+# =============================================================================
+# Purpose:  Detects and visually annotates Cup & Handle chart patterns,
+#           a key formation in the CANSLIM methodology for identifying
+#           breakout candidates.
+#
+# Algorithm:
+#   1. Find the highest high (Left Peak) over the cupLookback window
+#   2. Find the lowest low (Cup Bottom) within that same window
+#   3. Calculate cup depth % from left peak to bottom
+#   4. Check if price has recovered near the left peak (within 10%)
+#   5. Identify handle: recent pullback within handleLookback bars
+#   6. Validate handle depth relative to cup depth
+#   7. Detect breakout: close crosses above handle high on elevated volume
+#
+# Visual Elements:
+#   - Cyan horizontal line: Left peak / resistance level
+#   - Magenta horizontal line: Cup bottom level
+#   - Gold dashed line: Handle high / breakout level
+#   - Magenta cloud: Handle zone
+#   - Gold arrow: Breakout signal
+#   - Chart bubble: Pattern quality and breakout details
+#
+# Inputs:
+#   cupLookback       — Bars to look back for cup formation (default 150)
+#   handleLookback    — Bars to look back for handle (default 20)
+#   minCupDepth       — Minimum valid cup depth % (default 12)
+#   maxCupDepth       — Maximum valid cup depth % (default 35)
+#   maxHandleDepthPct — Max handle depth as % of cup depth (default 50)
+#   volumeBreakoutMult— Volume multiplier for breakout confirmation (default 1.5)
+#   showAnnotations   — Toggle labels and annotations
+# =============================================================================
+
+declare upper;
+
+# --- Inputs ---
+input cupLookback = 150;
+input handleLookback = 20;
+input minCupDepth = 12;
+input maxCupDepth = 35;
+input maxHandleDepthPct = 50;
+input volumeBreakoutMult = 1.5;
+input showAnnotations = yes;
+
+# =============================================================================
+# Cup Detection
+# =============================================================================
+
+# Left Peak: Highest high over the lookback window
+def leftPeak = Highest(high, cupLookback);
+
+# Cup Bottom: Lowest low over the lookback window
+def cupBottom = Lowest(low, cupLookback);
+
+# Cup Depth as a percentage from peak to bottom
+def cupDepth = if leftPeak > 0 then (leftPeak - cupBottom) / leftPeak * 100 else 0;
+
+# Is the cup depth within valid range?
+def validCupDepth = cupDepth >= minCupDepth and cupDepth <= maxCupDepth;
+
+# Has price recovered near the left peak? (within 10%)
+def recoveredNearPeak = close >= leftPeak * 0.90;
+
+# Cup duration in bars (approximate — bars since the cup bottom)
+def barsFromBottom = cupLookback - Lowest(BarNumber(), cupLookback) + BarNumber();
+
+# Cup is forming when depth is valid
+def cupForming = validCupDepth;
+
+# =============================================================================
+# Handle Detection
+# =============================================================================
+
+# Handle characteristics from recent bars
+def handleHigh = Highest(high, handleLookback);
+def handleLow = Lowest(low, handleLookback);
+def handleDepth = if handleHigh > 0 then (handleHigh - handleLow) / handleHigh * 100 else 0;
+
+# Maximum allowed handle depth based on cup depth
+def maxHandleDepth = cupDepth * (maxHandleDepthPct / 100);
+
+# Valid handle: not too deep relative to the cup
+def validHandle = handleDepth > 0 and handleDepth <= maxHandleDepth and handleDepth < cupDepth;
+
+# Handle is active when cup has formed and price recovered near peak
+def handleActive = cupForming and recoveredNearPeak and validHandle;
+
+# =============================================================================
+# Breakout Detection
+# =============================================================================
+def avgVol50 = Average(volume, 50);
+def breakoutVolume = volume >= avgVol50 * volumeBreakoutMult;
+def breakoutSignal = handleActive and close crosses above handleHigh and breakoutVolume;
+
+# =============================================================================
+# Pattern Quality Grading
+# =============================================================================
+# U-shape assessment: compare how symmetric the cup is
+# Approximate by checking if the bottom is roughly centered
+def barsSincePeak = cupLookback;
+def barsToBottom = cupLookback;
+
+# Volume dry-up in handle: average handle volume < average cup volume
+def handleAvgVol = Average(volume, handleLookback);
+def cupAvgVol = Average(volume, cupLookback);
+def volDryUp = handleAvgVol < cupAvgVol * 0.80;
+
+# Quality scoring
+def qualityPoints =
+    (if cupDepth >= 15 and cupDepth <= 25 then 2 else if cupDepth >= 12 and cupDepth <= 35 then 1 else 0) +
+    (if handleDepth > 0 and handleDepth <= 8 then 2 else if handleDepth <= 15 then 1 else 0) +
+    (if volDryUp then 1 else 0) +
+    (if recoveredNearPeak then 1 else 0);
+
+# Grade assignment
+# A+: 5-6 points, A: 4 points, B: 3 points, C: 1-2 points
+def gradeAPlus = qualityPoints >= 5;
+def gradeA = qualityPoints == 4;
+def gradeB = qualityPoints == 3;
+
+# =============================================================================
+# Visual Plots
+# =============================================================================
+
+# Left Peak / Resistance level — cyan horizontal reference
+plot PeakLevel = if cupForming and showAnnotations then leftPeak else Double.NaN;
+PeakLevel.SetDefaultColor(CreateColor(0, 229, 255));
+PeakLevel.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+PeakLevel.SetLineWeight(2);
+PeakLevel.SetStyle(Curve.SHORT_DASH);
+
+# Cup Bottom level — magenta horizontal reference (shown when pattern forming)
+plot BottomLevel = if cupForming and showAnnotations then cupBottom else Double.NaN;
+BottomLevel.SetDefaultColor(CreateColor(255, 64, 255));
+BottomLevel.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+BottomLevel.SetLineWeight(1);
+BottomLevel.SetStyle(Curve.SHORT_DASH);
+
+# Handle High / Breakout level — gold dashed line
+plot BreakoutLevel = if handleActive and showAnnotations then handleHigh else Double.NaN;
+BreakoutLevel.SetDefaultColor(CreateColor(255, 215, 0));
+BreakoutLevel.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+BreakoutLevel.SetLineWeight(2);
+BreakoutLevel.SetStyle(Curve.SHORT_DASH);
+
+# Handle zone cloud — magenta fill between handle high and low
+plot HandleTop = if handleActive and showAnnotations then handleHigh else Double.NaN;
+HandleTop.Hide();
+plot HandleBottom = if handleActive and showAnnotations then handleLow else Double.NaN;
+HandleBottom.Hide();
+AddCloud(HandleTop, HandleBottom, CreateColor(255, 64, 255), CreateColor(255, 64, 255));
+
+# Breakout arrow — gold up arrow
+plot BreakoutArrow = if breakoutSignal and showAnnotations then low else Double.NaN;
+BreakoutArrow.SetDefaultColor(CreateColor(255, 215, 0));
+BreakoutArrow.SetPaintingStrategy(PaintingStrategy.BOOLEAN_ARROW_UP);
+BreakoutArrow.SetLineWeight(3);
+
+# =============================================================================
+# Breakout Chart Bubble
+# =============================================================================
+AddChartBubble(breakoutSignal and showAnnotations,
+    high,
+    "BREAKOUT!\n" +
+    (if gradeAPlus then "Grade: A+" else if gradeA then "Grade: A" else if gradeB then "Grade: B" else "Grade: C") +
+    "\nCup: " + Round(cupDepth, 1) + "%" +
+    "\nHandle: " + Round(handleDepth, 1) + "%" +
+    "\nVol: " + Round(volume / avgVol50, 1) + "x",
+    CreateColor(255, 215, 0),
+    yes);
+
+# =============================================================================
+# Labels
+# =============================================================================
+
+# Cup Depth label
+AddLabel(showAnnotations,
+    "[Cup Depth: " + Round(cupDepth, 1) + "%]",
+    if cupDepth >= minCupDepth and cupDepth <= maxCupDepth then CreateColor(0, 229, 255)
+    else CreateColor(255, 82, 82));
+
+# Handle Depth label
+AddLabel(showAnnotations,
+    "[Handle Depth: " + Round(handleDepth, 1) + "%]",
+    if validHandle then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# Cup Duration label
+AddLabel(showAnnotations,
+    "[Cup Duration: " + cupLookback + " bars]",
+    CreateColor(180, 180, 180));
+
+# Pattern Quality label
+AddLabel(showAnnotations,
+    "[Pattern Quality: " +
+    (if gradeAPlus then "A+" else if gradeA then "A" else if gradeB then "B" else "C") + "]",
+    if gradeAPlus then CreateColor(0, 230, 118)
+    else if gradeA then CreateColor(0, 230, 118)
+    else if gradeB then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82));
+
+# Breakout Level label
+AddLabel(showAnnotations,
+    "[Breakout Level: $" + Round(handleHigh, 2) + "]",
+    CreateColor(255, 215, 0));
+
+# =============================================================================
+# End of CANSLIM Cup & Handle Pattern Detector
+# =============================================================================

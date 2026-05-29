@@ -1,0 +1,174 @@
+#############################################################################
+# MarketDirection_Indicator.thinkscript
+# AntiGravity Suite — Shared Indicator
+#
+# Purpose:
+#   Market health dashboard representing the "M" in CANSLIM — Market
+#   Direction. This lower study provides a comprehensive at-a-glance
+#   view of overall market conditions by combining SPX RSI, moving
+#   average regime detection, and VIX fear gauge into a single panel.
+#
+# Features:
+#   - SPX RSI(14) plotted as a color-coded line (green > 50, red < 50)
+#   - Horizontal reference lines at 30 (oversold), 50 (neutral), 70
+#     (overbought)
+#   - Cloud fills: green zone (50–70), red zone (30–50)
+#   - Five informative labels:
+#       1. Market Status: Bullish / Cautious / Bearish based on SPX
+#          position relative to 50-day and 200-day SMAs
+#       2. SPX vs 50-day SMA
+#       3. SPX vs 200-day SMA
+#       4. VIX level with fear classification
+#       5. SPX RSI reading with condition label
+#
+# Inputs:
+#   marketIndex — Index symbol to monitor (default "SPX")
+#   vixSymbol   — Volatility index symbol (default "VIX")
+#   showLabels  — Toggle header labels on/off
+#
+# Market Regime Logic:
+#   Bullish:  SPX > 50 SMA AND SPX > 200 SMA
+#   Cautious: SPX > 200 SMA but SPX < 50 SMA
+#   Bearish:  SPX < 200 SMA
+#
+# VIX Classification:
+#   Low:      < 15   (green)
+#   Normal:   15–20  (cyan)
+#   Elevated: 20–30  (yellow)
+#   Fear:     > 30   (red)
+#
+# Usage:
+#   Add as a lower study on any chart. The indicator always references
+#   SPX and VIX regardless of the chart symbol, providing a constant
+#   market context overlay.
+#
+# Author:  AntiGravity Suite
+# Version: 1.0
+#############################################################################
+
+declare lower;
+
+# ── Inputs ─────────────────────────────────────────────────────────────────
+input marketIndex = "SPX";
+input vixSymbol = "VIX";
+input showLabels = yes;
+
+# ── SPX Data ───────────────────────────────────────────────────────────────
+def spxClose = close(marketIndex);
+def spx50  = Average(spxClose, 50);
+def spx200 = Average(spxClose, 200);
+
+# ── SPX RSI(14) ───────────────────────────────────────────────────────────
+# Manual RSI calculation referencing the market index
+def spxChange = spxClose - spxClose[1];
+def spxGain   = if spxChange > 0 then spxChange else 0;
+def spxLoss   = if spxChange < 0 then AbsValue(spxChange) else 0;
+def avgGain   = WildersAverage(spxGain, 14);
+def avgLoss   = WildersAverage(spxLoss, 14);
+def spxRS     = if avgLoss > 0 then avgGain / avgLoss else 999;
+def spxRSI    = 100 - (100 / (1 + spxRS));
+
+# ── VIX Data ───────────────────────────────────────────────────────────────
+def vixClose = close(vixSymbol);
+
+# ── RSI Plot ───────────────────────────────────────────────────────────────
+plot RSILine = spxRSI;
+RSILine.AssignValueColor(if spxRSI >= 50 then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+RSILine.SetLineWeight(2);
+RSILine.HideBubble();
+
+# ── Reference Lines ────────────────────────────────────────────────────────
+plot OverboughtLine = 70;
+OverboughtLine.SetDefaultColor(CreateColor(255, 82, 82));
+OverboughtLine.SetStyle(Curve.SHORT_DASH);
+OverboughtLine.SetLineWeight(1);
+OverboughtLine.HideBubble();
+OverboughtLine.HideTitle();
+
+plot MidLine = 50;
+MidLine.SetDefaultColor(CreateColor(180, 180, 180));
+MidLine.SetStyle(Curve.SHORT_DASH);
+MidLine.SetLineWeight(1);
+MidLine.HideBubble();
+MidLine.HideTitle();
+
+plot OversoldLine = 30;
+OversoldLine.SetDefaultColor(CreateColor(0, 230, 118));
+OversoldLine.SetStyle(Curve.SHORT_DASH);
+OversoldLine.SetLineWeight(1);
+OversoldLine.HideBubble();
+OversoldLine.HideTitle();
+
+# ── Cloud Fills ────────────────────────────────────────────────────────────
+# Green zone: 50 to 70 (bullish territory)
+# Red zone:   30 to 50 (bearish territory)
+
+AddCloud(OverboughtLine, MidLine, CreateColor(0, 80, 40), CreateColor(0, 80, 40));
+AddCloud(MidLine, OversoldLine, CreateColor(100, 30, 30), CreateColor(100, 30, 30));
+
+# ── Market Regime ──────────────────────────────────────────────────────────
+def spxAbove50  = spxClose > spx50;
+def spxAbove200 = spxClose > spx200;
+
+def mktBullish  = spxAbove50 and spxAbove200;
+def mktCautious = !spxAbove50 and spxAbove200;
+def mktBearish  = !spxAbove200;
+
+# ── Label 1: Market Status ─────────────────────────────────────────────────
+AddLabel(
+    showLabels,
+    if mktBullish then "[MARKET: \u25CF BULLISH]"
+    else if mktCautious then "[MARKET: \u25CF CAUTIOUS]"
+    else "[MARKET: \u25CF BEARISH]",
+    if mktBullish then CreateColor(0, 230, 118)
+    else if mktCautious then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82)
+);
+
+# ── Label 2: SPX vs 50d ───────────────────────────────────────────────────
+AddLabel(
+    showLabels,
+    if spxAbove50 then "[SPX > 50d \u2713]" else "[SPX < 50d \u2717]",
+    if spxAbove50 then CreateColor(0, 230, 118) else CreateColor(255, 82, 82)
+);
+
+# ── Label 3: SPX vs 200d ──────────────────────────────────────────────────
+AddLabel(
+    showLabels,
+    if spxAbove200 then "[SPX > 200d \u2713]" else "[SPX < 200d \u2717]",
+    if spxAbove200 then CreateColor(0, 230, 118) else CreateColor(255, 82, 82)
+);
+
+# ── Label 4: VIX Level ────────────────────────────────────────────────────
+def vixLow      = !IsNaN(vixClose) and vixClose < 15;
+def vixNormal   = !IsNaN(vixClose) and vixClose >= 15 and vixClose < 20;
+def vixElevated = !IsNaN(vixClose) and vixClose >= 20 and vixClose < 30;
+def vixFear     = !IsNaN(vixClose) and vixClose >= 30;
+
+AddLabel(
+    showLabels,
+    "[VIX: " + AsText(Round(vixClose, 1)) + " " +
+        (if vixLow then "Low"
+         else if vixNormal then "Normal"
+         else if vixElevated then "Elevated"
+         else "Fear") + "]",
+    if vixLow then CreateColor(0, 230, 118)
+    else if vixNormal then CreateColor(0, 229, 255)
+    else if vixElevated then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82)
+);
+
+# ── Label 5: SPX RSI ──────────────────────────────────────────────────────
+def rsiOverbought = spxRSI >= 70;
+def rsiOversold   = spxRSI <= 30;
+
+AddLabel(
+    showLabels,
+    "[RSI: " + AsText(Round(spxRSI, 0)) + " " +
+        (if rsiOverbought then "Overbought"
+         else if rsiOversold then "Oversold"
+         else "Neutral") + "]",
+    if rsiOverbought then CreateColor(255, 215, 0)
+    else if rsiOversold then CreateColor(255, 82, 82)
+    else CreateColor(0, 230, 118)
+);

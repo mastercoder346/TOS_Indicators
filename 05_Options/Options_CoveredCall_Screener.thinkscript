@@ -1,0 +1,310 @@
+# =============================================================================
+# Options_CoveredCall_Screener.thinkscript
+# AntiGravity Trading System — Options Module (Quality-First Edition)
+# =============================================================================
+# PURPOSE:
+#   Comprehensive Covered Call candidate analysis for HIGH QUALITY stocks only.
+#   This screener enforces a fundamental quality gate — if you wouldn't be proud
+#   to own this stock for years, you shouldn't be selling calls on it.
+#
+# PHILOSOPHY:
+#   "Only sell covered calls on stocks you'd want to own at any price."
+#   — The quality gate ensures profitable companies with strong fundamentals,
+#   healthy balance sheets, and proven earnings before evaluating option metrics.
+#
+# SCORING:
+#   SECTION 1 — STOCK QUALITY GATE (must pass to get recommendation)
+#     • EPS TTM > 0 (profitable company)
+#     • Return on Equity > 10% (efficient capital allocation)
+#     • Net Profit Margin > 5% (healthy business margins)
+#     • Current Ratio > 1.0 (can pay short-term obligations)
+#     • Book Value Per Share > 0 (positive shareholder equity)
+#     • Price > $20 (institutional-grade stock)
+#     • Above 200 SMA (long-term uptrend — you want to own winners)
+#
+#   SECTION 2 — COVERED CALL SCORE (0-10 points, only shown if quality passes)
+#     1. Uptrend alignment (50/200 SMA)        — up to 2 pts
+#     2. IV Rank (premium richness)            — up to 3 pts
+#     3. Volume liquidity                      — 1 pt
+#     4. Distance from 52-week high            — 1 pt
+#     5. ATR% moderate volatility              — 1 pt
+#     6. Relative Strength vs benchmark        — 1 pt
+#     7. Consistent earner (EPS beat)          — 1 pt
+#
+# INPUTS:
+#   showLabels     — Toggle all labels on/off
+#   showMAs        — Toggle 50/200 SMA plot lines
+#   rsBenchmark    — RS comparison index (default SPX)
+#   minIVRank      — Minimum IV Rank for "good" (default 50)
+#   showQuality    — Toggle the quality detail labels
+# =============================================================================
+
+declare upper;
+
+# --- Inputs ---
+input showLabels = yes;
+input showMAs = yes;
+input rsBenchmark = "SPX";
+input minIVRank = 50;
+input showQuality = yes;
+
+# =============================================================================
+# SECTION 1: STOCK QUALITY GATE — "Would I want to OWN this stock?"
+# =============================================================================
+# These are non-negotiable. If a stock fails the quality gate, it gets a
+# big red warning label and no CC recommendation, regardless of option metrics.
+
+# --- Fundamental Data ---
+def epsTTM = EarningsPerShareTTM();
+def roe = ReturnOnEquity();
+def npm = NetProfitMargin();
+def cr = CurrentRatio();
+def bvps = BookValuePerShare();
+
+# --- Handle NaN/missing fundamentals ---
+def hasEPS = !IsNaN(epsTTM);
+def hasROE = !IsNaN(roe);
+def hasNPM = !IsNaN(npm);
+def hasCR  = !IsNaN(cr);
+def hasBVPS = !IsNaN(bvps);
+
+# --- Quality Criteria ---
+def qEPS  = hasEPS and epsTTM > 0;                          # Profitable
+def qROE  = hasROE and roe > 10;                             # Efficient (ROE > 10%)
+def qNPM  = hasNPM and npm > 5;                              # Healthy margins (> 5%)
+def qCR   = hasCR and cr > 1.0;                              # Can pay debts
+def qBVPS = hasBVPS and bvps > 0;                            # Positive equity
+def qPrice = close > 20;                                     # Institutional-grade
+def qTrend = close > Average(close, 200);                    # Long-term uptrend
+
+# --- Quality Score (0-7) ---
+def qualityScore = (if qEPS then 1 else 0) +
+                   (if qROE then 1 else 0) +
+                   (if qNPM then 1 else 0) +
+                   (if qCR then 1 else 0) +
+                   (if qBVPS then 1 else 0) +
+                   (if qPrice then 1 else 0) +
+                   (if qTrend then 1 else 0);
+
+# Quality gate passes if at least 5 of 7 criteria met (with EPS and trend mandatory)
+def qualityPass = qualityScore >= 5 and qEPS and qTrend;
+
+# =============================================================================
+# QUALITY LABELS — Show why the stock is or isn't worth owning
+# =============================================================================
+
+# --- Master Quality Label ---
+AddLabel(showLabels,
+    if qualityPass then
+        "[STOCK QUALITY: PASS " + qualityScore + "/7 " +
+        (if qualityScore >= 7 then "■■■■■■■" else
+         if qualityScore >= 6 then "■■■■■■□" else
+         if qualityScore >= 5 then "■■■■■□□" else "■■■■□□□") +
+        " — Worthy of ownership]"
+    else
+        "[STOCK QUALITY: FAIL " + qualityScore + "/7 — DO NOT TRADE OPTIONS ON THIS STOCK]",
+    if qualityPass then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# --- Individual Quality Labels ---
+AddLabel(showLabels and showQuality,
+    "[EPS: " + (if !hasEPS then "N/A" else "$" + Round(epsTTM, 2)) + " " +
+    (if qEPS then "✓ Profitable" else if hasEPS then "✗ UNPROFITABLE" else "⚠ No Data") + "]",
+    if qEPS then CreateColor(0, 230, 118)
+    else if hasEPS then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[ROE: " + (if !hasROE then "N/A" else Round(roe, 1) + "%") + " " +
+    (if qROE then "✓ Efficient" else if hasROE then "✗ Low Return" else "⚠ No Data") + "]",
+    if qROE then CreateColor(0, 230, 118)
+    else if hasROE then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[Margin: " + (if !hasNPM then "N/A" else Round(npm, 1) + "%") + " " +
+    (if qNPM then "✓ Healthy" else if hasNPM then "✗ Thin" else "⚠ No Data") + "]",
+    if qNPM then CreateColor(0, 230, 118)
+    else if hasNPM then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[Current Ratio: " + (if !hasCR then "N/A" else AsText(Round(cr, 2))) + " " +
+    (if qCR then "✓ Solvent" else if hasCR then "✗ Debt Risk" else "⚠ No Data") + "]",
+    if qCR then CreateColor(0, 230, 118)
+    else if hasCR then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[Book Value: " + (if !hasBVPS then "N/A" else "$" + Round(bvps, 2)) + " " +
+    (if qBVPS then "✓ Positive Equity" else if hasBVPS then "✗ Negative Equity" else "⚠ No Data") + "]",
+    if qBVPS then CreateColor(0, 230, 118)
+    else if hasBVPS then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+# =============================================================================
+# SECTION 2: COVERED CALL SCORING (only meaningful if quality passes)
+# =============================================================================
+
+# --- IV Rank ---
+def currentIV = if !IsNaN(imp_volatility()) then imp_volatility() else currentIV[1];
+def ivHigh = Highest(currentIV, 252);
+def ivLow = Lowest(currentIV, 252);
+def ivRank = if (ivHigh - ivLow) > 0 then (currentIV - ivLow) / (ivHigh - ivLow) * 100 else 50;
+
+# --- Trend ---
+def sma50 = Average(close, 50);
+def sma200 = Average(close, 200);
+def aboveSma50 = close > sma50;
+def aboveSma200 = close > sma200;
+def trendUp = aboveSma50 and aboveSma200;
+
+# --- Scoring ---
+def s1 = if aboveSma50 and aboveSma200 then 2 else if aboveSma200 then 1 else 0;
+def s2 = if ivRank > 70 then 3 else if ivRank > 50 then 2 else if ivRank > 30 then 1 else 0;
+def avgVol = Average(volume, 50);
+def s3 = if avgVol > 500000 then 1 else 0;
+def fiftyTwoHigh = Highest(high, 252);
+def pctFromHigh = (fiftyTwoHigh - close) / fiftyTwoHigh * 100;
+def s4 = if pctFromHigh >= 2 and pctFromHigh <= 15 then 1 else 0;
+def atrVal = Average(TrueRange(high, close, low), 14);
+def atrPct = atrVal / close * 100;
+def s5 = if atrPct >= 1 and atrPct <= 4 then 1 else 0;
+def rsLine = close / close(rsBenchmark);
+def rsMA = Average(rsLine, 50);
+def s6 = if rsLine > rsMA then 1 else 0;
+
+# --- Earnings consistency bonus ---
+def lastEstEarnings = CompoundValue(1,
+    if !IsNaN(GetEstimatedEarnings()) then GetEstimatedEarnings() else lastEstEarnings[1], 0);
+def lastActEarnings = CompoundValue(1,
+    if !IsNaN(GetActualEarnings()) then GetActualEarnings() else lastActEarnings[1], 0);
+def earningsBeat = lastEstEarnings != 0 and lastActEarnings >= lastEstEarnings;
+def s7 = if earningsBeat then 1 else 0;
+
+def totalScore = s1 + s2 + s3 + s4 + s5 + s6 + s7;
+
+# --- Quality-adjusted grade ---
+# A stock can only get A+/A if it passes the quality gate
+def grade = if !qualityPass then 1
+    else if totalScore >= 9 then 5
+    else if totalScore >= 7 then 4
+    else if totalScore >= 5 then 3
+    else if totalScore >= 3 then 2
+    else 1;
+
+# =============================================================================
+# CC SCORING LABELS
+# =============================================================================
+
+AddLabel(showLabels,
+    "[CC QUALITY: " +
+    (if grade == 5 then "A+ ■■■■■■■■■■"
+     else if grade == 4 then "A  ■■■■■■■■□□"
+     else if grade == 3 then "B  ■■■■■■□□□□"
+     else if grade == 2 then "C  ■■■■□□□□□□"
+     else                    "D  ■■□□□□□□□□") +
+    "] " + totalScore + "/10",
+    if grade >= 4 then CreateColor(0, 230, 118)
+    else if grade == 3 then CreateColor(255, 215, 0)
+    else if grade == 2 then CreateColor(255, 165, 0)
+    else CreateColor(255, 82, 82));
+
+# --- Individual CC Factor Labels ---
+AddLabel(showLabels,
+    "[IV Rank: " + Round(ivRank, 1) + "% " +
+    (if ivRank > minIVRank then "HIGH ✓ Rich premiums"
+     else if ivRank > 30 then "MED  Moderate premiums"
+     else                     "LOW ✗ Low premiums") + "]",
+    if ivRank > minIVRank then CreateColor(0, 230, 118)
+    else if ivRank > 30 then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[Trend: " +
+    (if trendUp then "Bullish ✓"
+     else if aboveSma200 then "Mild Bull"
+     else "Bearish ✗") + "]",
+    if trendUp then CreateColor(0, 230, 118)
+    else if aboveSma200 then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[Near 52wk High: -" + Round(pctFromHigh, 1) + "% " +
+    (if pctFromHigh >= 2 and pctFromHigh <= 15 then "✓ Room to run"
+     else if pctFromHigh < 2 then "✗ At highs"
+     else "✗ Too far") + "]",
+    if pctFromHigh >= 2 and pctFromHigh <= 15 then CreateColor(0, 230, 118)
+    else CreateColor(255, 82, 82));
+
+def avgVolMil = avgVol / 1000000;
+AddLabel(showLabels,
+    "[Avg Volume: " + Round(avgVolMil, 1) + "M " +
+    (if avgVol > 500000 then "✓ Liquid" else "✗ Illiquid") + "]",
+    if avgVol > 500000 then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[ATR: " + Round(atrPct, 1) + "% " +
+    (if atrPct >= 1 and atrPct <= 4 then "Moderate ✓"
+     else if atrPct > 4 then "High ▲ Risky"
+     else "Low ✗ No movement") + "]",
+    if atrPct >= 1 and atrPct <= 4 then CreateColor(0, 230, 118)
+    else if atrPct > 4 then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[RS vs SPX: " + (if rsLine > rsMA then "Leading ✓" else "Lagging ✗") + "]",
+    if rsLine > rsMA then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[Earnings: " + (if earningsBeat then "✓ Beat Estimates" else "✗ Missed or N/A") + "]",
+    if earningsBeat then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# =============================================================================
+# RECOMMENDATION — Only for quality stocks
+# =============================================================================
+AddLabel(showLabels,
+    if !qualityPass then
+        "■■■ QUALITY GATE FAILED — DO NOT SELL CALLS ON THIS STOCK ■■■"
+    else if totalScore >= 7 then
+        ">>> SELL 30-45 DTE CALL | Quality Stock + " +
+        (if ivRank > 50 then "Rich IV " else "") +
+        (if trendUp then "Strong Trend " else "") +
+        (if earningsBeat then "Earner " else "") +
+        "<<<"
+    else if totalScore >= 5 then
+        "--- ACCEPTABLE CC | Quality Stock — Monitor for Better Entry ---"
+    else
+        "--- LOW CC SCORE | Quality stock but poor option setup right now ---",
+    if !qualityPass then CreateColor(255, 50, 50)
+    else if totalScore >= 7 then CreateColor(0, 230, 118)
+    else if totalScore >= 5 then CreateColor(255, 215, 0)
+    else CreateColor(255, 165, 0));
+
+# =============================================================================
+# EARNINGS WARNING
+# =============================================================================
+rec daysSinceEarnings = if HasEarnings() then 0 else daysSinceEarnings[1] + 1;
+AddLabel(showLabels,
+    "Last Earnings: " + daysSinceEarnings + " days ago" +
+    (if daysSinceEarnings < 30 then " ⚠ Recent" else ""),
+    if daysSinceEarnings < 30 then CreateColor(255, 215, 0)
+    else CreateColor(180, 180, 180));
+
+# =============================================================================
+# CHART PLOTS
+# =============================================================================
+plot SMA50 = if showMAs then sma50 else Double.NaN;
+SMA50.SetDefaultColor(CreateColor(0, 229, 255));
+SMA50.SetLineWeight(2);
+SMA50.SetStyle(Curve.FIRM);
+SMA50.HideBubble();
+
+plot SMA200 = if showMAs then sma200 else Double.NaN;
+SMA200.SetDefaultColor(CreateColor(255, 64, 255));
+SMA200.SetLineWeight(2);
+SMA200.SetStyle(Curve.FIRM);
+SMA200.HideBubble();
+
+# =============================================================================
+# End of Covered Call Screener (Quality-First Edition)
+# =============================================================================

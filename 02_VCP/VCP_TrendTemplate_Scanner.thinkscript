@@ -1,0 +1,41 @@
+# ============================================================================
+# VCP_TrendTemplate_Scanner.thinkscript
+# Minervini Trend Template — Stock Hacker Scanner
+# ============================================================================
+# Purpose:  Scan for stocks passing ALL 8 Minervini Trend Template criteria.
+#           This is the first-pass filter to find stocks in a confirmed
+#           Stage 2 uptrend suitable for VCP analysis.
+#
+# Usage:    In TOS Stock Hacker, add a Custom Study filter and paste this
+#           script.  Set the filter to "is true" to find qualifying stocks.
+#
+# Criteria:
+#   1. Price above 50 SMA
+#   2. 50 SMA above 150 SMA
+#   3. 150 SMA above 200 SMA
+#   4. Price above both 150 and 200 SMA
+#   5. 200 SMA trending up (vs 20 bars ago)
+#   6. Price at least 30% above 52-week low
+#   7. Price within 25% of 52-week high
+#   8. Price above $10 (liquidity filter)
+# ============================================================================
+
+def sma50  = Average(close, 50);
+def sma150 = Average(close, 150);
+def sma200 = Average(close, 200);
+
+def cond1 = close > sma50;
+def cond2 = sma50 > sma150;
+def cond3 = sma150 > sma200;
+def cond4 = close > sma150 and close > sma200;
+def cond5 = sma200 > sma200[20];
+def cond6 = close >= Lowest(low, 252) * 1.30;
+def cond7 = close >= Highest(high, 252) * 0.75;
+def cond8 = close > 10;
+
+plot Scan = cond1 and cond2 and cond3 and cond4
+            and cond5 and cond6 and cond7 and cond8;
+
+# ============================================================================
+# END
+# ============================================================================

@@ -1,0 +1,324 @@
+# =============================================================================
+# Options_CSP_Screener.thinkscript
+# AntiGravity Trading System — Options Module (Quality-First Edition)
+# =============================================================================
+# PURPOSE:
+#   Cash-Secured Put candidate analysis for HIGH QUALITY stocks only.
+#   If you sell a put, you might get assigned — so you MUST want to own
+#   this stock at the strike price. This screener ensures you're only
+#   selling puts on fundamentally excellent companies at attractive levels.
+#
+# PHILOSOPHY:
+#   "Sell puts only on stocks you'd buy today if they were 5-10% cheaper."
+#   — Quality gate ensures the company is profitable, well-managed, and
+#   financially healthy BEFORE evaluating the put-selling opportunity.
+#
+# SCORING:
+#   SECTION 1 — STOCK QUALITY GATE (must pass to get recommendation)
+#     • EPS TTM > 0 (profitable company)
+#     • Return on Equity > 10% (efficient capital)
+#     • Net Profit Margin > 5% (healthy business)
+#     • Current Ratio > 1.0 (can pay debts)
+#     • Book Value Per Share > 0 (positive equity)
+#     • Price > $20 (institutional-grade)
+#     • Above 200 SMA (long-term uptrend — own winners only)
+#
+#   SECTION 2 — CSP SCORE (0-10 points, only if quality passes)
+#     1. Overall uptrend (above 200 SMA)        — 2 pts
+#     2. Near support (swing low / 50 SMA)      — 2 pts
+#     3. IV Rank (premium richness)             — up to 3 pts
+#     4. Pullback from highs (RSI < 60)         — 1 pt
+#     5. Volume liquidity                       — 1 pt
+#     6. Not in freefall (safety check)         — 1 pt
+#
+# INPUTS:
+#   showLabels       — Toggle all labels on/off
+#   showMAs          — Toggle 50/200 SMA plots
+#   rsBenchmark      — RS comparison index (default SPX)
+#   supportLookback  — Bars for swing low detection (default 20)
+#   showQuality      — Toggle quality detail labels
+# =============================================================================
+
+declare upper;
+
+# --- Inputs ---
+input showLabels = yes;
+input showMAs = yes;
+input rsBenchmark = "SPX";
+input supportLookback = 20;
+input showQuality = yes;
+
+# =============================================================================
+# SECTION 1: STOCK QUALITY GATE — "Would I want to OWN this stock?"
+# =============================================================================
+
+# --- Fundamental Data ---
+def epsTTM = EarningsPerShareTTM();
+def roe = ReturnOnEquity();
+def npm = NetProfitMargin();
+def cr = CurrentRatio();
+def bvps = BookValuePerShare();
+
+# --- Handle NaN/missing fundamentals ---
+def hasEPS = !IsNaN(epsTTM);
+def hasROE = !IsNaN(roe);
+def hasNPM = !IsNaN(npm);
+def hasCR  = !IsNaN(cr);
+def hasBVPS = !IsNaN(bvps);
+
+# --- Quality Criteria ---
+def qEPS  = hasEPS and epsTTM > 0;
+def qROE  = hasROE and roe > 10;
+def qNPM  = hasNPM and npm > 5;
+def qCR   = hasCR and cr > 1.0;
+def qBVPS = hasBVPS and bvps > 0;
+def qPrice = close > 20;
+def qTrend = close > Average(close, 200);
+
+# --- Quality Score (0-7) ---
+def qualityScore = (if qEPS then 1 else 0) +
+                   (if qROE then 1 else 0) +
+                   (if qNPM then 1 else 0) +
+                   (if qCR then 1 else 0) +
+                   (if qBVPS then 1 else 0) +
+                   (if qPrice then 1 else 0) +
+                   (if qTrend then 1 else 0);
+
+# Quality gate: at least 5/7 with EPS mandatory
+# For CSPs, trend is recommended but not mandatory (you're buying dips)
+def qualityPass = qualityScore >= 5 and qEPS;
+
+# =============================================================================
+# QUALITY LABELS
+# =============================================================================
+
+AddLabel(showLabels,
+    if qualityPass then
+        "[STOCK QUALITY: PASS " + qualityScore + "/7 " +
+        (if qualityScore >= 7 then "■■■■■■■" else
+         if qualityScore >= 6 then "■■■■■■□" else
+         if qualityScore >= 5 then "■■■■■□□" else "■■■■□□□") +
+        " — Worthy of ownership]"
+    else
+        "[STOCK QUALITY: FAIL " + qualityScore + "/7 — DO NOT SELL PUTS ON THIS STOCK]",
+    if qualityPass then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+AddLabel(showLabels and showQuality,
+    "[EPS: " + (if !hasEPS then "N/A" else "$" + Round(epsTTM, 2)) + " " +
+    (if qEPS then "✓ Profitable" else if hasEPS then "✗ UNPROFITABLE" else "⚠ No Data") + "]",
+    if qEPS then CreateColor(0, 230, 118)
+    else if hasEPS then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[ROE: " + (if !hasROE then "N/A" else Round(roe, 1) + "%") + " " +
+    (if qROE then "✓ Efficient" else if hasROE then "✗ Low Return" else "⚠ No Data") + "]",
+    if qROE then CreateColor(0, 230, 118)
+    else if hasROE then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[Margin: " + (if !hasNPM then "N/A" else Round(npm, 1) + "%") + " " +
+    (if qNPM then "✓ Healthy" else if hasNPM then "✗ Thin" else "⚠ No Data") + "]",
+    if qNPM then CreateColor(0, 230, 118)
+    else if hasNPM then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[Current Ratio: " + (if !hasCR then "N/A" else AsText(Round(cr, 2))) + " " +
+    (if qCR then "✓ Solvent" else if hasCR then "✗ Debt Risk" else "⚠ No Data") + "]",
+    if qCR then CreateColor(0, 230, 118)
+    else if hasCR then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+AddLabel(showLabels and showQuality,
+    "[Book Value: " + (if !hasBVPS then "N/A" else "$" + Round(bvps, 2)) + " " +
+    (if qBVPS then "✓ Positive Equity" else if hasBVPS then "✗ Negative Equity" else "⚠ No Data") + "]",
+    if qBVPS then CreateColor(0, 230, 118)
+    else if hasBVPS then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));
+
+# =============================================================================
+# SECTION 2: CSP SCORING
+# =============================================================================
+
+# --- IV Rank ---
+def currentIV = if !IsNaN(imp_volatility()) then imp_volatility() else currentIV[1];
+def ivHigh = Highest(currentIV, 252);
+def ivLow = Lowest(currentIV, 252);
+def ivRank = if (ivHigh - ivLow) > 0 then (currentIV - ivLow) / (ivHigh - ivLow) * 100 else 50;
+
+# --- Trend & Support ---
+def sma50 = Average(close, 50);
+def sma200 = Average(close, 200);
+def aboveSma50 = close > sma50;
+def aboveSma200 = close > sma200;
+def swingLow = Lowest(low, supportLookback);
+def nearSupport = close <= swingLow * 1.05
+    or (close <= sma50 * 1.02 and close >= sma50 * 0.98);
+
+# --- RSI ---
+def rsiVal = RSI(price = close, length = 14);
+
+# --- Pullback ---
+def recentHigh = Highest(high, 20);
+def pullbackPct = (recentHigh - close) / recentHigh * 100;
+def hasPullback = pullbackPct >= 3 and rsiVal < 60;
+
+# --- Scoring ---
+def s1 = if aboveSma200 then 2 else 0;
+def s2 = if nearSupport then 2 else 0;
+def s3 = if ivRank > 70 then 3 else if ivRank > 50 then 2 else if ivRank > 30 then 1 else 0;
+def s4 = if hasPullback then 1 else 0;
+def avgVol = Average(volume, 50);
+def s5 = if avgVol > 500000 then 1 else 0;
+def s6 = if aboveSma200 and rsiVal > 25 then 1 else 0;
+
+def totalScore = s1 + s2 + s3 + s4 + s5 + s6;
+
+# --- Quality-adjusted grade ---
+def grade = if !qualityPass then 1
+    else if totalScore >= 9 then 5
+    else if totalScore >= 7 then 4
+    else if totalScore >= 5 then 3
+    else if totalScore >= 3 then 2
+    else 1;
+
+# =============================================================================
+# CSP SCORING LABELS
+# =============================================================================
+
+AddLabel(showLabels,
+    "[CSP QUALITY: " +
+    (if grade == 5 then "A+ ■■■■■■■■■■"
+     else if grade == 4 then "A  ■■■■■■■■□□"
+     else if grade == 3 then "B  ■■■■■■□□□□"
+     else if grade == 2 then "C  ■■■■□□□□□□"
+     else                    "D  ■■□□□□□□□□") +
+    "] " + totalScore + "/10",
+    if grade >= 4 then CreateColor(0, 230, 118)
+    else if grade == 3 then CreateColor(255, 215, 0)
+    else if grade == 2 then CreateColor(255, 165, 0)
+    else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[IV Rank: " + Round(ivRank, 1) + "% " +
+    (if ivRank > 50 then "HIGH ✓ Rich premiums"
+     else if ivRank > 30 then "MED  Moderate premiums"
+     else "LOW ✗ Low premiums") + "]",
+    if ivRank > 50 then CreateColor(0, 230, 118)
+    else if ivRank > 30 then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[Trend: " +
+    (if aboveSma50 and aboveSma200 then "Uptrend ✓"
+     else if aboveSma200 then "Mild Uptrend"
+     else "Downtrend ✗") + "]",
+    if aboveSma50 and aboveSma200 then CreateColor(0, 230, 118)
+    else if aboveSma200 then CreateColor(255, 215, 0)
+    else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[Near Support: " +
+    (if nearSupport then "✓ $" + Round(swingLow, 2) + " — Good entry zone"
+     else "✗ Away from $" + Round(swingLow, 2)) + "]",
+    if nearSupport then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[Pullback: " +
+    (if hasPullback then "✓ -" + Round(pullbackPct, 1) + "% from high — Buy the dip via put"
+     else "✗ At highs (-" + Round(pullbackPct, 1) + "%)") + "]",
+    if hasPullback then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[RSI: " + Round(rsiVal, 0) + " " +
+    (if rsiVal < 30 then "Oversold ▼ Great for CSP!"
+     else if rsiVal < 50 then "Neutral-Low — Decent"
+     else if rsiVal < 70 then "Neutral"
+     else "Overbought ▲ Wait for pullback") + "]",
+    if rsiVal < 30 then CreateColor(0, 230, 118)
+    else if rsiVal < 50 then CreateColor(255, 215, 0)
+    else if rsiVal < 70 then CreateColor(180, 180, 180)
+    else CreateColor(255, 82, 82));
+
+def avgVolMil = avgVol / 1000000;
+AddLabel(showLabels,
+    "[Avg Volume: " + Round(avgVolMil, 1) + "M " +
+    (if avgVol > 500000 then "✓ Liquid" else "✗ Illiquid") + "]",
+    if avgVol > 500000 then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+AddLabel(showLabels,
+    "[Above 200 SMA " + (if aboveSma200 then "✓ Safe to own" else "✗ CAUTION — Downtrend") + "]",
+    if aboveSma200 then CreateColor(0, 230, 118) else CreateColor(255, 82, 82));
+
+# =============================================================================
+# RECOMMENDATION — Only for quality stocks
+# =============================================================================
+
+# Value assessment: what would you pay for this stock?
+def valueLevel = Min(swingLow, sma50);
+
+AddLabel(showLabels,
+    if !qualityPass then
+        "■■■ QUALITY GATE FAILED — DO NOT SELL PUTS ON THIS STOCK ■■■"
+    else if totalScore >= 7 then
+        ">>> SELL 30-45 DTE PUT | Strike near $" + Round(valueLevel, 2) + " | " +
+        "Quality stock " +
+        (if nearSupport then "at support " else "") +
+        (if ivRank > 50 then "Rich premium " else "") +
+        (if hasPullback then "Good pullback " else "") +
+        "— Would PROUDLY own at this price <<<"
+    else if totalScore >= 5 then
+        "--- WATCHLIST CSP | Quality stock — Wait for pullback to $" + Round(valueLevel, 2) + " ---"
+    else
+        "--- LOW CSP SCORE | Quality stock but wait for better setup ---",
+    if !qualityPass then CreateColor(255, 50, 50)
+    else if totalScore >= 7 then CreateColor(0, 230, 118)
+    else if totalScore >= 5 then CreateColor(255, 215, 0)
+    else CreateColor(255, 165, 0));
+
+# =============================================================================
+# OWNERSHIP VALUE LABEL — What would you pay?
+# =============================================================================
+AddLabel(showLabels and qualityPass,
+    "[Own-At Price: $" + Round(valueLevel, 2) +
+    " | P/E: " + (if hasEPS and epsTTM > 0 then AsText(Round(close / epsTTM, 1)) else "N/A") +
+    " | At $" + Round(valueLevel, 2) + " P/E would be: " +
+    (if hasEPS and epsTTM > 0 then AsText(Round(valueLevel / epsTTM, 1)) else "N/A") + "]",
+    CreateColor(0, 229, 255));
+
+# =============================================================================
+# EARNINGS WARNING
+# =============================================================================
+rec daysSinceEarnings = if HasEarnings() then 0 else daysSinceEarnings[1] + 1;
+AddLabel(showLabels,
+    "Last Earnings: " + daysSinceEarnings + " days ago" +
+    (if daysSinceEarnings < 30 then " ⚠ Recent" else ""),
+    if daysSinceEarnings < 30 then CreateColor(255, 215, 0)
+    else CreateColor(180, 180, 180));
+
+# =============================================================================
+# CHART PLOTS
+# =============================================================================
+plot SMA50 = if showMAs then sma50 else Double.NaN;
+SMA50.SetDefaultColor(CreateColor(0, 229, 255));
+SMA50.SetLineWeight(2);
+SMA50.SetStyle(Curve.FIRM);
+SMA50.HideBubble();
+
+plot SMA200 = if showMAs then sma200 else Double.NaN;
+SMA200.SetDefaultColor(CreateColor(255, 64, 255));
+SMA200.SetLineWeight(2);
+SMA200.SetStyle(Curve.FIRM);
+SMA200.HideBubble();
+
+plot SupportLine = if showMAs then swingLow else Double.NaN;
+SupportLine.SetDefaultColor(CreateColor(76, 175, 80));
+SupportLine.SetStyle(Curve.SHORT_DASH);
+SupportLine.SetLineWeight(2);
+SupportLine.HideBubble();
+
+# =============================================================================
+# End of CSP Screener (Quality-First Edition)
+# =============================================================================

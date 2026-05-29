@@ -1,0 +1,135 @@
+#############################################################################
+# RelativeStrength_Line.thinkscript
+# AntiGravity Suite — Shared Indicator
+#
+# Purpose:
+#   Professional Relative Strength Line that plots a stock's performance
+#   relative to a benchmark index (default SPX). This is the classic
+#   "RS Line" used by institutional traders to identify market leaders
+#   and laggards. A rising RS Line means the stock is outperforming
+#   the benchmark; a falling RS Line means it is underperforming.
+#
+# Features:
+#   - RS Line: close / close(benchmark), normalized and plotted as
+#     a smooth cyan line
+#   - 21-period EMA of the RS Line as a gold dashed reference
+#   - Green dots when the RS Line makes a new 52-week (252-bar) high
+#   - Red dots when the RS Line makes a new 52-week low
+#   - Cloud fill between RS Line and its EMA (green when RS > EMA,
+#     red when RS < EMA)
+#   - Informative labels showing trend, EMA crossover, and new highs
+#
+# Inputs:
+#   benchmark      — Symbol to compare against (default "SPX")
+#   emaLength      — EMA smoothing period for RS Line (default 21)
+#   lookbackPeriod — Bars to look back for new high/low (default 252)
+#   showLabels     — Toggle header labels on/off
+#   showCloud      — Toggle cloud fill on/off
+#
+# Usage:
+#   Add as a lower study. Works on any timeframe but is most meaningful
+#   on daily charts where 252 bars ≈ 1 trading year.
+#
+# Author:  AntiGravity Suite
+# Version: 1.0
+#############################################################################
+
+declare lower;
+
+# ── Inputs ─────────────────────────────────────────────────────────────────
+input benchmark = "SPX";
+input emaLength = 21;
+input lookbackPeriod = 252;
+input showLabels = yes;
+input showCloud = yes;
+
+# ── Core RS Calculation ────────────────────────────────────────────────────
+# RS = stock close / benchmark close
+# We normalize by dividing by the first bar's RS value and multiplying by 100
+# so the line starts at 100 and is easy to read regardless of price levels.
+
+def benchClose = close(benchmark);
+def rawRS = if !IsNaN(benchClose) and benchClose > 0 then close / benchClose else Double.NaN;
+
+# Normalize: scale relative to the first available RS value
+def firstBarRS = CompoundValue(1, if IsNaN(firstBarRS[1]) then rawRS else firstBarRS[1], rawRS);
+def normalizedRS = if !IsNaN(firstBarRS) and firstBarRS > 0 then (rawRS / firstBarRS) * 100 else Double.NaN;
+
+# ── RS EMA ─────────────────────────────────────────────────────────────────
+def rsEMA = ExpAverage(normalizedRS, emaLength);
+
+# ── New High / New Low Detection ──────────────────────────────────────────
+# A new high occurs when the current RS is the highest in the lookback period.
+# A new low occurs when the current RS is the lowest in the lookback period.
+
+def rsHigh252 = Highest(normalizedRS, lookbackPeriod);
+def rsLow252  = Lowest(normalizedRS, lookbackPeriod);
+
+def isNewHigh = !IsNaN(normalizedRS) and normalizedRS >= rsHigh252;
+def isNewLow  = !IsNaN(normalizedRS) and normalizedRS <= rsLow252;
+
+# ── Plots ──────────────────────────────────────────────────────────────────
+
+# Main RS Line — cyan, weight 2
+plot RSLine = normalizedRS;
+RSLine.SetDefaultColor(CreateColor(0, 229, 255));
+RSLine.SetLineWeight(2);
+RSLine.SetPaintingStrategy(PaintingStrategy.LINE);
+RSLine.HideBubble();
+
+# RS EMA — gold, dashed, weight 1
+plot RSEMA = rsEMA;
+RSEMA.SetDefaultColor(CreateColor(255, 215, 0));
+RSEMA.SetLineWeight(1);
+RSEMA.SetStyle(Curve.SHORT_DASH);
+RSEMA.HideBubble();
+
+# New 52-week High dots — green
+plot NewHighDot = if isNewHigh then normalizedRS else Double.NaN;
+NewHighDot.SetDefaultColor(CreateColor(0, 230, 118));
+NewHighDot.SetPaintingStrategy(PaintingStrategy.POINTS);
+NewHighDot.SetLineWeight(3);
+NewHighDot.HideBubble();
+
+# New 52-week Low dots — red
+plot NewLowDot = if isNewLow then normalizedRS else Double.NaN;
+NewLowDot.SetDefaultColor(CreateColor(255, 82, 82));
+NewLowDot.SetPaintingStrategy(PaintingStrategy.POINTS);
+NewLowDot.SetLineWeight(3);
+NewLowDot.HideBubble();
+
+# ── Cloud Fill ─────────────────────────────────────────────────────────────
+# Green cloud when RS > EMA (outperforming with momentum)
+# Red cloud when RS < EMA (underperforming with momentum)
+
+AddCloud(
+    if showCloud then RSLine else Double.NaN,
+    if showCloud then RSEMA else Double.NaN,
+    CreateColor(0, 230, 118),
+    CreateColor(255, 82, 82)
+);
+
+# ── Labels ─────────────────────────────────────────────────────────────────
+
+# 1. RS Trend: Leading or Lagging the benchmark
+def rsRising = normalizedRS > normalizedRS[1];
+AddLabel(
+    showLabels,
+    if rsRising then "RS: \u25B2 Leading " + benchmark else "RS: \u25BC Lagging " + benchmark,
+    if rsRising then CreateColor(0, 230, 118) else CreateColor(255, 82, 82)
+);
+
+# 2. RS vs EMA
+def rsAboveEMA = normalizedRS > rsEMA;
+AddLabel(
+    showLabels,
+    if rsAboveEMA then "RS > EMA \u2713" else "RS < EMA \u2717",
+    if rsAboveEMA then CreateColor(0, 230, 118) else CreateColor(255, 82, 82)
+);
+
+# 3. New High indicator — only shown when a new high is active
+AddLabel(
+    showLabels and isNewHigh,
+    "RS NEW HIGH \u2605",
+    CreateColor(255, 215, 0)
+);

@@ -1,0 +1,101 @@
+# ============================================================================
+# VCP_Score_Column.thinkscript
+# VCP Quality Score — Watchlist Custom Column
+# ============================================================================
+# Purpose:  Display a 0-10 VCP Quality Score with color-coded background
+#           for rapid screening in a watchlist.  Higher scores indicate
+#           stronger VCP setups with better trend alignment, tighter
+#           contraction, and volume dry-up.
+#
+# Usage:    In a TOS Watchlist, add a Custom Quote column and paste this
+#           script.  The cell shows the numeric score with background color:
+#             0-3  = Dark Red   (weak / no setup)
+#             4-5  = Orange     (developing)
+#             6-7  = Gold       (promising)
+#             8-10 = Green      (prime VCP candidate)
+#
+# Score Breakdown (10 points max):
+#   +3  Trend Template score >= 7 of 8
+#   +1  Bollinger Bandwidth contracting
+#   +1  ATR(5) / ATR(20) < 0.8
+#   +1  Volume ratio (10/50) < 0.8 (dry-up)
+#   +1  20-bar price range < 10%
+#   +1  Within 5% of 52-week high
+#   +1  RS Line above its MA
+#   +1  200 SMA rising over 1 month
+# ============================================================================
+
+# ── Moving Averages ────────────────────────────────────────────────────────
+def sma50  = Average(close, 50);
+def sma150 = Average(close, 150);
+def sma200 = Average(close, 200);
+
+# ── Relative Strength ─────────────────────────────────────────────────────
+def rsLine   = if close("SPX") != 0 then close / close("SPX") else 0;
+def rsLineMA = Average(rsLine, 50);
+
+# ── Trend Template (8 criteria) ───────────────────────────────────────────
+def c1 = close > sma50;
+def c2 = sma50 > sma150;
+def c3 = sma150 > sma200;
+def c4 = close > sma150 and close > sma200;
+def c5 = sma200 > sma200[20];
+def c6 = close >= Lowest(low, 252) * 1.30;
+def c7 = close >= Highest(high, 252) * 0.75;
+def c8 = rsLine > rsLineMA;
+
+def trendScore = (if c1 then 1 else 0) + (if c2 then 1 else 0)
+               + (if c3 then 1 else 0) + (if c4 then 1 else 0)
+               + (if c5 then 1 else 0) + (if c6 then 1 else 0)
+               + (if c7 then 1 else 0) + (if c8 then 1 else 0);
+
+# ── Contraction Metrics ───────────────────────────────────────────────────
+def midBB   = Average(close, 20);
+def bbWidth = if midBB != 0
+              then ((midBB + 2 * StDev(close, 20)) - (midBB - 2 * StDev(close, 20))) / midBB * 100
+              else 0;
+def bbAvg   = Average(bbWidth, 20);
+
+def atr5  = Average(TrueRange(high, close, low), 5);
+def atr20 = Average(TrueRange(high, close, low), 20);
+def atrRatio = if atr20 != 0 then atr5 / atr20 else 0;
+
+def volRatio = if Average(volume, 50) != 0
+               then Average(volume, 10) / Average(volume, 50) else 0;
+
+def rangeHigh = Highest(high, 20);
+def rangeLow  = Lowest(low, 20);
+def rangePct  = if rangeHigh != 0 then (rangeHigh - rangeLow) / rangeHigh * 100 else 0;
+
+def high52 = Highest(high, 252);
+
+# ── VCP Quality Score ─────────────────────────────────────────────────────
+def scoreTrend  = if trendScore >= 7 then 3 else 0;
+def scoreBB     = if bbWidth < bbAvg then 1 else 0;
+def scoreATR    = if atrRatio < 0.8 then 1 else 0;
+def scoreVol    = if volRatio < 0.8 then 1 else 0;
+def scoreRange  = if rangePct < 10 then 1 else 0;
+def scoreNearHi = if close >= high52 * 0.95 then 1 else 0;
+def scoreRS     = if rsLine > rsLineMA then 1 else 0;
+def score200up  = if sma200 > sma200[22] then 1 else 0;
+
+def vcpScore = scoreTrend + scoreBB + scoreATR + scoreVol
+             + scoreRange + scoreNearHi + scoreRS + score200up;
+
+# ── Plot & Color ───────────────────────────────────────────────────────────
+plot Data = vcpScore;
+Data.AssignValueColor(
+    if vcpScore >= 8 then CreateColor(0, 230, 118)
+    else if vcpScore >= 6 then CreateColor(255, 215, 0)
+    else if vcpScore >= 4 then CreateColor(255, 165, 0)
+    else CreateColor(255, 82, 82));
+
+AssignBackgroundColor(
+    if vcpScore >= 8 then CreateColor(0, 80, 40)
+    else if vcpScore >= 6 then CreateColor(80, 70, 0)
+    else if vcpScore >= 4 then CreateColor(100, 55, 0)
+    else CreateColor(100, 20, 20));
+
+# ============================================================================
+# END
+# ============================================================================

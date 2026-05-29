@@ -1,0 +1,71 @@
+# =============================================================================
+# CANSLIM Score — Watchlist Column
+# =============================================================================
+# Purpose:  Displays a composite CANSLIM score (0-7) in a watchlist column
+#           with a color-coded background for quick screening.
+#
+# Factors:
+#   C — Earnings surprise positive (actual > estimated)
+#   A — Positive trailing twelve month EPS
+#   N — Price within 5% of 52-week high
+#   S — Accumulation > Distribution in last 20 bars
+#   L — Relative strength line above its 50-day MA
+#   I — Always 0 (cannot determine in ThinkScript)
+#   M — SPX above 50-day and 200-day SMA
+#
+# Background Color Gradient:
+#   0-2: Dark Red     — Poor CANSLIM profile
+#   3:   Orange       — Below average
+#   4:   Yellow       — Average / mixed
+#   5:   Yellow-Green — Above average
+#   6-7: Green        — Strong CANSLIM candidate
+#
+# Usage:  Add as a Custom Quote column in any watchlist.
+# =============================================================================
+
+# --- C: Current Earnings ---
+def lastEst = CompoundValue(1,
+    if !IsNaN(GetEstimatedEarnings()) then GetEstimatedEarnings() else lastEst[1], 0);
+def lastAct = CompoundValue(1,
+    if !IsNaN(GetActualEarnings()) then GetActualEarnings() else lastAct[1], 0);
+def cScore = if lastEst != 0 and lastAct > lastEst then 1 else 0;
+
+# --- A: Annual Earnings ---
+def aScore = if !IsNaN(EarningsPerShareTTM()) and EarningsPerShareTTM() > 0 then 1 else 0;
+
+# --- N: New Highs ---
+def nScore = if close >= Highest(high, 252) * 0.95 then 1 else 0;
+
+# --- S: Supply & Demand ---
+def avgV = Average(volume, 50);
+def accumD = Sum(if close > open and volume > avgV then 1 else 0, 20);
+def distribD = Sum(if close < open and volume > avgV then 1 else 0, 20);
+def sScore = if accumD >= distribD then 1 else 0;
+
+# --- L: Leader vs Laggard ---
+def rs = close / close("SPX");
+def lScore = if rs > Average(rs, 50) then 1 else 0;
+
+# --- I: Institutional (always 0) ---
+def iScore = 0;
+
+# --- M: Market Direction ---
+def spxC = close("SPX");
+def mScore = if spxC > Average(close("SPX"), 50) and spxC > Average(close("SPX"), 200) then 1 else 0;
+
+# --- Composite Score ---
+def totalScore = cScore + aScore + nScore + sScore + lScore + iScore + mScore;
+
+plot Data = totalScore;
+
+# --- Background Color Gradient ---
+AssignBackgroundColor(
+    if totalScore >= 6 then CreateColor(0, 160, 80)
+    else if totalScore == 5 then CreateColor(100, 180, 0)
+    else if totalScore == 4 then CreateColor(200, 180, 0)
+    else if totalScore == 3 then CreateColor(200, 100, 0)
+    else CreateColor(180, 30, 30));
+
+# =============================================================================
+# End of CANSLIM Score Column
+# =============================================================================

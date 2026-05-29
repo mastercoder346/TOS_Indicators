@@ -1,0 +1,62 @@
+# =============================================================================
+# CANSLIM Scanner — Stock Hacker Filter
+# =============================================================================
+# Purpose:  Finds stocks meeting key CANSLIM criteria that are near potential
+#           Cup & Handle breakout zones. Designed for use in TOS Stock Hacker.
+#
+# Criteria (ALL must be true):
+#   1. Price above 200-day SMA (long-term uptrend)
+#   2. Relative strength vs SPX above its 50-day MA (leading stock)
+#   3. Price within 10% of 52-week high (near highs / cup rim)
+#   4. 10-day avg volume > 50-day avg volume (accumulation)
+#   5. SPX above its 50-day SMA (bullish market direction)
+#   6. Price above $10 (no penny stocks)
+#   7. Bollinger Bandwidth contracting (volatility squeeze / handle)
+#
+# Notes:
+#   - Kept intentionally simple for scanner performance
+#   - Minimal recursive variables to avoid timeouts
+#   - Add fundamental filters in Stock Hacker UI for best results
+#
+# Usage:  In Stock Hacker, add as a Custom Study filter.
+#         Set condition to "Scan is true"
+# =============================================================================
+
+# --- Criterion 1: Long-term Uptrend ---
+def aboveSMA200 = close > Average(close, 200);
+
+# --- Criterion 2: Relative Strength Leading ---
+def rsLine = close / close("SPX");
+def rsAboveMA = rsLine > Average(rsLine, 50);
+
+# --- Criterion 3: Near 52-Week High ---
+def near52WkHigh = close >= Highest(high, 252) * 0.90;
+
+# --- Criterion 4: Volume Accumulation ---
+def volAccum = Average(volume, 10) > Average(volume, 50);
+
+# --- Criterion 5: Market Direction Bullish ---
+def marketBullish = close("SPX") > Average(close("SPX"), 50);
+
+# --- Criterion 6: No Penny Stocks ---
+def aboveMinPrice = close > 10;
+
+# --- Criterion 7: Bollinger Bandwidth Contracting (Volatility Squeeze) ---
+def bbUpper = Average(close, 20) + 2 * StDev(close, 20);
+def bbLower = Average(close, 20) - 2 * StDev(close, 20);
+def bbMid = Average(close, 20);
+def bandwidth = if bbMid > 0 then (bbUpper - bbLower) / bbMid * 100 else 0;
+def bwContracting = bandwidth < Average(bandwidth, 20);
+
+# --- Combined Scanner Output ---
+plot Scan = aboveSMA200
+    and rsAboveMA
+    and near52WkHigh
+    and volAccum
+    and marketBullish
+    and aboveMinPrice
+    and bwContracting;
+
+# =============================================================================
+# End of CANSLIM Scanner
+# =============================================================================

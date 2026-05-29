@@ -1,0 +1,172 @@
+# ============================================================================
+# SupportResistance_Auto.thinkscript
+# AntiGravity Trading System — Module 03: Support & Resistance
+# ============================================================================
+# PURPOSE:
+#   Auto-detect the 3 most significant support and 3 most significant
+#   resistance levels using fractal pivot (swing high/low) detection.
+#
+# ALGORITHM:
+#   Uses a 5-bar (configurable) fractal pattern to identify confirmed
+#   swing highs and swing lows. A swing high is a bar whose high is the
+#   highest of (2 * pivotLength + 1) bars centered on it. Pivots are
+#   confirmed only after pivotLength bars have passed to avoid repainting.
+#   The 3 most recent distinct levels are tracked via a shift-register
+#   approach using recursive variables.
+#
+# INPUTS:
+#   pivotLength  — Number of bars on each side for fractal detection (default 5)
+#   showLabels   — Show price labels in chart header (default yes)
+#   showSwingPoints — Show triangle markers at swing highs/lows (default yes)
+#   showBreakAlerts — Show chart bubbles when price breaks R1 or S1 (default yes)
+#
+# PLOTS:
+#   Resistance1/2/3 — Horizontal dashed lines at resistance levels (red)
+#   Support1/2/3    — Horizontal dashed lines at support levels (green)
+#   SwingHighPoint  — Red triangles at confirmed swing highs
+#   SwingLowPoint   — Green triangles at confirmed swing lows
+#
+# VISUAL CUES:
+#   - Line weight decreases with recency rank (R1/S1 = thickest)
+#   - Break alerts appear as chart bubbles when close crosses R1 or S1
+#   - Labels show exact price for each level
+#
+# USAGE:
+#   Add as an upper study. Works on any timeframe and any symbol.
+#   Combine with the SupplyDemand_Zones indicator for confluence.
+# ============================================================================
+
+declare upper;
+
+# --- Inputs ---
+input pivotLength = 5;
+input showLabels = yes;
+input showSwingPoints = yes;
+input showBreakAlerts = yes;
+
+# --- Fractal Pivot Detection ---
+# A swing high occurs when the bar's high equals the highest high over
+# (2 * pivotLength + 1) bars, and no NaN values exist in that window.
+def windowSize = 2 * pivotLength + 1;
+
+def isSwingHigh = high == Highest(high, windowSize)
+                  and Sum(IsNaN(high), windowSize) == 0;
+
+def isSwingLow = low == Lowest(low, windowSize)
+                 and Sum(IsNaN(low), windowSize) == 0;
+
+# Offset by pivotLength to use only confirmed (past) pivots — no repainting
+def confirmedSwingHigh = isSwingHigh[pivotLength];
+def confirmedSwingLow  = isSwingLow[pivotLength];
+
+# --- Track Last 3 Resistance Levels (Shift Register) ---
+# When a new confirmed swing high appears, shift existing levels down
+# and insert the new one at r1. Only shift if the new price differs from
+# the current r1 to avoid duplicate levels.
+rec r1 = CompoundValue(1,
+    if confirmedSwingHigh then high[pivotLength]
+    else r1[1],
+    high);
+
+rec r2 = CompoundValue(1,
+    if confirmedSwingHigh and high[pivotLength] != r1[1] then r1[1]
+    else r2[1],
+    high);
+
+rec r3 = CompoundValue(1,
+    if confirmedSwingHigh and high[pivotLength] != r1[1] and r1[1] != r2[1] then r2[1]
+    else r3[1],
+    high);
+
+# --- Track Last 3 Support Levels (Shift Register) ---
+rec s1 = CompoundValue(1,
+    if confirmedSwingLow then low[pivotLength]
+    else s1[1],
+    low);
+
+rec s2 = CompoundValue(1,
+    if confirmedSwingLow and low[pivotLength] != s1[1] then s1[1]
+    else s2[1],
+    low);
+
+rec s3 = CompoundValue(1,
+    if confirmedSwingLow and low[pivotLength] != s1[1] and s1[1] != s2[1] then s2[1]
+    else s3[1],
+    low);
+
+# --- Plot Resistance Levels ---
+plot Resistance1 = r1;
+Resistance1.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+Resistance1.SetDefaultColor(CreateColor(244, 67, 54));
+Resistance1.SetLineWeight(3);
+Resistance1.SetStyle(Curve.SHORT_DASH);
+
+plot Resistance2 = r2;
+Resistance2.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+Resistance2.SetDefaultColor(CreateColor(244, 67, 54));
+Resistance2.SetLineWeight(2);
+Resistance2.SetStyle(Curve.SHORT_DASH);
+
+plot Resistance3 = r3;
+Resistance3.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+Resistance3.SetDefaultColor(CreateColor(244, 67, 54));
+Resistance3.SetLineWeight(1);
+Resistance3.SetStyle(Curve.SHORT_DASH);
+
+# --- Plot Support Levels ---
+plot Support1 = s1;
+Support1.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+Support1.SetDefaultColor(CreateColor(76, 175, 80));
+Support1.SetLineWeight(3);
+Support1.SetStyle(Curve.SHORT_DASH);
+
+plot Support2 = s2;
+Support2.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+Support2.SetDefaultColor(CreateColor(76, 175, 80));
+Support2.SetLineWeight(2);
+Support2.SetStyle(Curve.SHORT_DASH);
+
+plot Support3 = s3;
+Support3.SetPaintingStrategy(PaintingStrategy.HORIZONTAL);
+Support3.SetDefaultColor(CreateColor(76, 175, 80));
+Support3.SetLineWeight(1);
+Support3.SetStyle(Curve.SHORT_DASH);
+
+# --- Swing Point Markers ---
+plot SwingHighPoint = if showSwingPoints and confirmedSwingHigh then high[pivotLength] else Double.NaN;
+SwingHighPoint.SetPaintingStrategy(PaintingStrategy.TRIANGLES);
+SwingHighPoint.SetDefaultColor(CreateColor(244, 67, 54));
+SwingHighPoint.SetLineWeight(3);
+
+plot SwingLowPoint = if showSwingPoints and confirmedSwingLow then low[pivotLength] else Double.NaN;
+SwingLowPoint.SetPaintingStrategy(PaintingStrategy.TRIANGLES);
+SwingLowPoint.SetDefaultColor(CreateColor(76, 175, 80));
+SwingLowPoint.SetLineWeight(3);
+
+# --- Break Alerts ---
+def r1Break = close crosses above r1;
+def s1Break = close crosses below s1;
+
+AddChartBubble(showBreakAlerts and r1Break, high, "R1 BREAK", CreateColor(0, 230, 118), yes);
+AddChartBubble(showBreakAlerts and s1Break, low, "S1 BREAK", CreateColor(255, 82, 82), no);
+
+# --- Price Labels ---
+AddLabel(showLabels, "R3: " + AsText(r3), CreateColor(244, 67, 54));
+AddLabel(showLabels, "R2: " + AsText(r2), CreateColor(244, 67, 54));
+AddLabel(showLabels, "R1: " + AsText(r1), CreateColor(244, 67, 54));
+AddLabel(showLabels, "S1: " + AsText(s1), CreateColor(76, 175, 80));
+AddLabel(showLabels, "S2: " + AsText(s2), CreateColor(76, 175, 80));
+AddLabel(showLabels, "S3: " + AsText(s3), CreateColor(76, 175, 80));
+
+# --- Position Label ---
+def aboveR1 = close > r1;
+def belowS1 = close < s1;
+def betweenLevels = !aboveR1 and !belowS1;
+
+AddLabel(showLabels,
+    if aboveR1 then "▲ ABOVE R1"
+    else if belowS1 then "▼ BELOW S1"
+    else "● BETWEEN S1-R1",
+    if aboveR1 then CreateColor(0, 230, 118)
+    else if belowS1 then CreateColor(255, 82, 82)
+    else CreateColor(255, 215, 0));

@@ -1,0 +1,43 @@
+# =============================================================================
+# Options_IVRank_Column.thinkscript
+# AntiGravity Trading System — Options Module
+# =============================================================================
+# PURPOSE:
+#   Watchlist custom column that displays IV Rank with color-coded background.
+#   IV Rank measures where current implied volatility falls within its 52-week
+#   range, expressed as a percentage (0-100%).
+#
+#   High IV Rank = premiums are expensive relative to history = good time to sell
+#   Low IV Rank = premiums are cheap relative to history = poor time to sell
+#
+# COLOR CODING:
+#   >= 75%  — Dark Green  — Excellent for premium selling
+#   >= 50%  — Yellow      — Good for premium selling
+#   >= 25%  — Blue        — Moderate, be selective
+#   < 25%   — Dark Blue   — Low IV, avoid selling premium
+#
+# USAGE:
+#   Add as a custom column in any watchlist. Sort descending to find the
+#   richest premium-selling candidates.
+# =============================================================================
+
+def currentIV = if !IsNaN(imp_volatility()) then imp_volatility() else currentIV[1];
+def ivHigh = Highest(currentIV, 252);
+def ivLow = Lowest(currentIV, 252);
+def ivRank = if (ivHigh - ivLow) > 0 then Round((currentIV - ivLow) / (ivHigh - ivLow) * 100, 1) else 0;
+
+plot Data = ivRank;
+
+Data.AssignValueColor(
+    if ivRank >= 75 then Color.WHITE
+    else if ivRank >= 50 then Color.BLACK
+    else if ivRank >= 25 then Color.WHITE
+    else Color.LIGHT_GRAY
+);
+
+AssignBackgroundColor(
+    if ivRank >= 75 then CreateColor(0, 160, 80)
+    else if ivRank >= 50 then CreateColor(200, 180, 0)
+    else if ivRank >= 25 then CreateColor(0, 150, 200)
+    else CreateColor(50, 50, 120)
+);
